@@ -206,14 +206,37 @@ The header is **always emitted on gateway-routed responses** (the LLM-proxy surf
 
 ## Inbound stripping
 
-The gateway strips customer-supplied `X-Mnemom-*` and `X-AIP-*` from inbound requests at the boundary. This closes a header-smuggling attack vector — without the strip, an upstream proxy or compromised middleware could inject `X-Mnemom-Verdict: front=pass; ...` into a request and confuse downstream consumers parsing headers naively.
+The gateway strips customer-supplied `X-Mnemom-*` and `X-AIP-*` from inbound requests at the boundary, before any other handling. This closes a header-smuggling attack vector — without the strip, an upstream proxy or compromised middleware could inject `X-Mnemom-Verdict: front=pass; ...` into a request and confuse downstream consumers parsing headers naively.
 
-The four customer-meaningful headers that survive the strip:
+The strip is an allow-list. Every `X-AIP-*` header is deleted. Every `X-Mnemom-*` header is deleted unless it is on the list below. Being on the list means the gateway reads the header. It does not mean the header is trusted: each one is checked against the authenticated agent, or can only narrow what the caller already has. The gateway removes the ones that are not for the provider again before it forwards upstream.
 
+**Identity and auth**
 - `X-Mnemom-Api-Key` — programmatic auth.
 - `X-Mnemom-Version` — date-based API version negotiator.
 - `X-Mnemom-Agent` — named-agent identifier (lets the gateway route per-agent).
-- `X-Mnemom-Session` — multi-turn session correlation (typically server-emitted, but customers can pass through to maintain session continuity across a managed proxy).
+- `X-Mnemom-Agent-Id` — explicit agent pin (`mnm-<uuid>`). Honored only with a verified Mnemom key whose user owns the agent, and refused otherwise.
+- `X-Mnemom-Session` — multi-turn session correlation (typically server-emitted, but customers can pass it through to maintain session continuity across a managed proxy).
+- `X-Mnemom-Session-Config` — per-session gateway configuration overlay (base64url JSON). Only a closed set of tuning keys is read, and only after the request authenticates.
+- `X-Mnemom-Conversation-Id` — your own conversation identity. It keys the context fold, lineage and implicit goal mode. See [Context Fold](/gateway/context-fold).
+
+**Goals**
+- `X-Mnemom-Goal-Mode` — opts a conversation into implicit goal mode, with optional guardrail ceilings (`max_turns`, `budget_usd`, `stall_turns`).
+- `X-Mnemom-Thread`, `X-Mnemom-Turn` — thread name and per-turn provenance for implicit goal mode. Read only when `X-Mnemom-Goal-Mode` is set.
+- `X-Mnemom-Contract` — a sealed goal contract (JSON or base64).
+- `X-Mnemom-Contract-Ref` — names a contract registered on the agent's work card. An unknown ref is refused with a 400.
+
+**Routing**
+- `X-Mnemom-Models`, `X-Mnemom-Provider` — request-driven routing directives.
+- `X-Mnemom-Egress-Key` — credential for the cross-dialect egress provider. Never forwarded as sent and never logged.
+- `X-Mnemom-Foundry-Endpoint` — request-scoped Azure Foundry target.
+
+**Review, telemetry and staff controls**
+- `X-Mnemom-Attended` — attended-session signal, read only where the deployment enables it.
+- `X-Mnemom-Review-Allow` — redeems content a human already released, on an unattended durable turn only.
+- `X-Mnemom-Lockfile-Hash`, `X-Mnemom-Sdk-Version` — optional supply-chain detection signals. A malformed lockfile hash is rejected with a 400.
+- `X-Mnemom-Scenario` — operations scenario tag.
+- `X-Mnemom-Judge-Model`, `X-Mnemom-Judge-Authz` — judge-model hints that take effect only with a server-verified staff capability. A customer cannot switch their judge.
+- `X-Mnemom-Provider-Stub-Profile` — test-ring stream shape, read only where a stub provider is enabled. Inert on a customer deployment.
 
 Anything else under `X-Mnemom-*` or `X-AIP-*` on inbound is deleted. If you're testing with `curl` and accidentally include a verdict-shaped header, the response will reflect the gateway's own canonical state — your inbound value never reaches downstream code.
 
