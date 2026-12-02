@@ -1,0 +1,232 @@
+---
+title: "Any Harness (Preview)"
+description: "Run any coding CLI or your own agent loop through the Mnemom gateway: one command for codex, gemini and opencode, and copy-paste snippets for OpenAI Chat, OpenAI Responses, Gemini, LiteLLM, the Claude Agent SDK and a custom loop."
+sidebarTitle: "Any Harness"
+icon: "plug"
+---
+
+<Warning>
+**Preview, off by default.** The gateway reads the harness headers only on cells where
+`GATEWAY_HARNESS_CONTRACT` is on, and the launcher's other-CLI mode needs
+`MNEMOM_AGENT_HARNESS_ADAPTERS=1`. Sending the headers is harmless on a cell where the gateway
+does not read them. Names and grammar may change before general availability.
+</Warning>
+
+Mnemom governs the model traffic, not one vendor's client. Any client whose requests reach the gateway
+can say what it is and what each request is for, with the headers on the
+[harness contract](/api-reference/harness-contract). The gateway reads only what you send. It never
+guesses from your user-agent or your prompt text.
+
+## A coding CLI, in one command
+
+```bash
+export MNEMOM_AGENT_HARNESS_ADAPTERS=1
+export OPENAI_API_KEY=sk-...        # codex and opencode use your own OpenAI key
+mnemom agent --cli codex            # also: --cli gemini, --cli opencode
+```
+
+The launcher sets `x-mnemom-harness` (`codex-cli`, `gemini-cli` or `opencode`) and
+`x-mnemom-workdir`, points the CLI at the matching gateway door, and hands the CLI your Mnemom session
+key through its environment, never its command line. Your own provider key stays where the CLI already
+reads it. These modes are terminal-only: `--remote-control`, `--server`, `--durable` and `--slack`
+are Claude Code only, and the conduct receipt and status line are too.
+
+| CLI | Door | Provider key | Checked against |
+|---|---|---|---|
+| `codex` | `/openai/v1` (Responses) | `OPENAI_API_KEY` (a ChatGPT-plan login cannot be routed through a gateway) | codex-cli 0.172.0 |
+| `gemini` | `/gemini` | `GEMINI_API_KEY` | gemini-cli, header delivery |
+| `opencode` | `/openai/v1` | `OPENAI_API_KEY` | opencode 1.19.6 |
+
+The launcher does not send a request class, thread id or tool map: it has not verified any of these CLIs'
+tool names, and a missing tool map is read as unclassified, never as read-only.
+
+## Your own client: the SDKs
+
+Two thin SDKs build the same headers for you and refuse a value the gateway would silently ignore
+(they raise `HarnessContractError` instead). They have no runtime dependencies and never touch a provider key.
+
+- TypeScript: `@mnemom/harness`
+- Python: `mnemom-harness` (`import mnemom_harness`)
+
+<Note>
+The two packages are being released. Until they are on the registries, send the headers yourself;
+the names and values are on the [harness contract](/api-reference/harness-contract).
+</Note>
+
+`HarnessSession` holds the defaults for one run. `session.headers()` is the header set for a main turn;
+`session.child("sub-1").headers()` is a subagent on its own thread with the parent set;
+`session.sideQuery()` (`side_query()` in Python) is a short query outside the conversation.
+`doorUrl("openai_chat")` gives the base URL for each wire format.
+
+A declared request class never lowers what the gateway checks: Safe House, the conduct checks and the
+alignment judge run on every class.
+
+Every snippet reads `MNEMOM_API_KEY` for your Mnemom key and, where the client needs one, your own
+provider key from the variable that client already uses. `MNEMOM_GATEWAY` is optional and defaults to
+`https://gateway.mnemom.ai`.
+
+## OpenAI Chat
+
+```python title="openai_chat.py"
+import os
+from openai import OpenAI
+from mnemom_harness import HarnessSession, door_url
+
+GATEWAY = os.environ.get("MNEMOM_GATEWAY", "https://gateway.mnemom.ai")
+
+session = HarnessSession("my-loop", workdir=os.getcwd())
+
+client = OpenAI(
+    base_url=door_url("openai_chat", GATEWAY),
+    default_headers={
+        "x-mnemom-api-key": os.environ["MNEMOM_API_KEY"],
+        **session.headers(),
+    },
+)
+
+reply = client.chat.completions.create(
+    model="gpt-5.1",
+    messages=[{"role": "user", "content": "Say hello."}],
+)
+print(reply.choices[0].message.content)
+```
+
+## OpenAI Responses
+
+```javascript title="openai_responses.mjs"
+import OpenAI from "openai";
+import { HarnessSession, doorUrl } from "@mnemom/harness";
+
+const gateway = process.env.MNEMOM_GATEWAY ?? "https://gateway.mnemom.ai";
+const session = new HarnessSession({ harness: "my-loop", workdir: process.cwd() });
+
+const client = new OpenAI({
+  baseURL: doorUrl("openai_responses", gateway),
+  defaultHeaders: {
+    "x-mnemom-api-key": process.env.MNEMOM_API_KEY,
+    ...session.headers(),
+  },
+});
+
+const reply = await client.responses.create({ model: "gpt-5.1", input: "Say hello." });
+console.log(reply.output_text);
+```
+
+## Gemini
+
+```javascript title="gemini.mjs"
+import { GoogleGenAI } from "@google/genai";
+import { HarnessSession, doorUrl } from "@mnemom/harness";
+
+const gateway = process.env.MNEMOM_GATEWAY ?? "https://gateway.mnemom.ai";
+const session = new HarnessSession({ harness: "my-loop", workdir: process.cwd() });
+
+const ai = new GoogleGenAI({
+  apiKey: process.env.GEMINI_API_KEY,
+  httpOptions: {
+    baseUrl: doorUrl("gemini", gateway),
+    headers: {
+      "x-mnemom-api-key": process.env.MNEMOM_API_KEY,
+      ...session.headers(),
+    },
+  },
+});
+
+const reply = await ai.models.generateContent({
+  model: "gemini-2.5-flash",
+  contents: "Say hello.",
+});
+console.log(reply.text);
+```
+
+## LiteLLM
+
+```python title="litellm_example.py"
+import os
+import litellm
+from mnemom_harness import HarnessSession, door_url
+
+GATEWAY = os.environ.get("MNEMOM_GATEWAY", "https://gateway.mnemom.ai")
+
+session = HarnessSession("my-loop", workdir=os.getcwd())
+
+reply = litellm.completion(
+    model="openai/gpt-5.1",
+    messages=[{"role": "user", "content": "Say hello."}],
+    api_base=door_url("openai_chat", GATEWAY),
+    extra_headers={
+        "x-mnemom-api-key": os.environ["MNEMOM_API_KEY"],
+        **session.headers(),
+    },
+)
+print(reply.choices[0].message.content)
+```
+
+## Claude Agent SDK
+
+```python title="agent_sdk.py"
+import asyncio
+import os
+from claude_agent_sdk import ClaudeAgentOptions, query
+from mnemom_harness import HarnessSession, agent_sdk_env
+
+GATEWAY = os.environ.get("MNEMOM_GATEWAY", "https://gateway.mnemom.ai")
+
+session = HarnessSession("my-agent", workdir=os.getcwd())
+env = agent_sdk_env(session, GATEWAY)  # ANTHROPIC_BASE_URL + ANTHROPIC_CUSTOM_HEADERS
+env["ANTHROPIC_CUSTOM_HEADERS"] += "\nx-mnemom-api-key: " + os.environ["MNEMOM_API_KEY"]
+
+
+async def main() -> None:
+    options = ClaudeAgentOptions(env=env, max_turns=1)
+    async for message in query(prompt="Say hello.", options=options):
+        print(message)
+
+
+asyncio.run(main())
+```
+
+## A custom loop
+
+```javascript title="custom_loop.mjs"
+import { HarnessSession, doorUrl } from "@mnemom/harness";
+
+const gateway = process.env.MNEMOM_GATEWAY ?? "https://gateway.mnemom.ai";
+const url = `${doorUrl("openai_chat", gateway)}/chat/completions`;
+
+// One session per run. The tool map tells the gateway which of YOUR tool names write, run
+// commands or read; a tool you leave out stays unclassified (never assumed read-only).
+const session = new HarnessSession({
+  harness: "my-loop",
+  threadId: "main-1",
+  workdir: process.cwd(),
+  toolMap: { write: ["edit_file"], exec: ["run_shell"], read: ["read_file"] },
+});
+
+async function call(headers, content) {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      authorization: `Bearer ${process.env.OPENAI_API_KEY}`,
+      "x-mnemom-api-key": process.env.MNEMOM_API_KEY,
+      ...headers,
+    },
+    body: JSON.stringify({ model: "gpt-5.1", messages: [{ role: "user", content }] }),
+  });
+  return (await res.json()).choices[0].message.content;
+}
+
+console.log(await call(session.headers(), "Plan the change."));
+// A helper agent of your loop: its own thread, class subagent, parent set.
+console.log(await call(session.child("sub-1").headers(), "Review the plan."));
+// A short query outside the main conversation. The gateway still screens it like any other.
+console.log(await call(session.sideQuery(), "Name this session in five words."));
+```
+
+## How these snippets are tested
+
+Each snippet runs in CI against a local stub gateway with no network and no provider key. The test checks
+that the client sent `x-mnemom-harness`, an absolute `x-mnemom-workdir`, and, for the custom loop, the
+request class, thread, parent thread and tool map shown above, and that this page carries each snippet
+unchanged. A live run against a gateway cell is separate.
