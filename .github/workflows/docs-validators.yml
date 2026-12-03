@@ -53,6 +53,13 @@ name: Docs quality validators
 #     redirect. code-facts.yml checks the list against mnemom-api.
 #   - test:api-linked-pages: the gate's own node:test suite.
 #
+# Also wired here (docs#767 follow-up): the compliance-coverage gate.
+#   - check:compliance-coverage: every Supported row in guides/compliance.mdx
+#     cites at least one internal evidence link whose page exists and whose
+#     #fragment resolves. It reuses check-anchors.mjs's extractAnchors, so a
+#     slugger change reaches it. Merged without a workflow until now.
+#   - its --self-test: the row-class fixtures plus the real page.
+#
 # All 4 scripts use only Node built-ins (confirmed by reading their imports),
 # so no `npm ci` step is needed — mirrors the `check:redirects` / `check:nav-
 # pages` / `check:nav-coverage` steps in mintlify-ci.yml. Each runs as its own
@@ -142,6 +149,14 @@ jobs:
 
       - name: Self-test api-linked pages (MNE-10095)
         run: npm run test:api-linked-pages
+
+      # docs#767 follow-up: Supported compliance claims carry resolving
+      # internal evidence (Node built-ins only; imports check-anchors.mjs).
+      - name: Check compliance coverage
+        run: npm run check:compliance-coverage
+
+      - name: Self-test compliance coverage
+        run: node scripts/check-compliance-coverage.mjs --self-test
 
       # docs#607 follow-up: the runner behind doc-examples-live.yml had 22+
       # tests and no workflow running them. npm ci (lockfile-frozen) for ajv.
