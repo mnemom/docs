@@ -15,7 +15,9 @@ name: Docs quality validators
 #     concept pages resolve against the live OpenAPI spec and stay honest
 #     (every annotated identifier actually appears in the page body).
 #   - check:anchors           (MNE-1161) — internal `#fragment` deep links
-#     resolve to a real heading anchor on their target page.
+#     resolve to a real heading anchor on their target page, with ids
+#     slugged exactly as Mintlify renders them.
+#   - test:anchors: the anchor checker's self-test and slugger unit suite.
 #   - check:model-coverage    (MNE-989)  — the gateway quickstart and
 #     provider-support concept page agree with each other and with the model
 #     registry on which models are claimed as supported.
@@ -50,6 +52,13 @@ name: Docs quality validators
 #     report keeps its links, so removing or renaming such a page needs a
 #     redirect. code-facts.yml checks the list against mnemom-api.
 #   - test:api-linked-pages: the gate's own node:test suite.
+#
+# Also wired here (docs#767 follow-up): the compliance-coverage gate.
+#   - check:compliance-coverage: every Supported row in guides/compliance.mdx
+#     cites at least one internal evidence link whose page exists and whose
+#     #fragment resolves. It reuses check-anchors.mjs's extractAnchors, so a
+#     slugger change reaches it. Merged without a workflow until now.
+#   - its --self-test: the row-class fixtures plus the real page.
 #
 # All 4 scripts use only Node built-ins (confirmed by reading their imports),
 # so no `npm ci` step is needed — mirrors the `check:redirects` / `check:nav-
@@ -89,6 +98,11 @@ jobs:
       # MNE-1161: internal anchor/fragment link resolution.
       - name: Check anchors (MNE-1161)
         run: npm run check:anchors
+
+      # The anchor checker's own tests: its self-test fixtures and the Mintlify
+      # heading-id slugger suite (scripts/lib/mintlify-heading-id.test.mjs).
+      - name: Test anchor checker
+        run: npm run test:anchors
 
       # MNE-989: model-ID coverage reconciliation across gateway + concept pages.
       - name: Check model coverage (MNE-989)
@@ -135,6 +149,14 @@ jobs:
 
       - name: Self-test api-linked pages (MNE-10095)
         run: npm run test:api-linked-pages
+
+      # docs#767 follow-up: Supported compliance claims carry resolving
+      # internal evidence (Node built-ins only; imports check-anchors.mjs).
+      - name: Check compliance coverage
+        run: npm run check:compliance-coverage
+
+      - name: Self-test compliance coverage
+        run: node scripts/check-compliance-coverage.mjs --self-test
 
       # docs#607 follow-up: the runner behind doc-examples-live.yml had 22+
       # tests and no workflow running them. npm ci (lockfile-frozen) for ajv.
