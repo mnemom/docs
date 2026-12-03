@@ -58,7 +58,9 @@ Cards that set either field are unaffected.
 
 0.4.0 judged a tool only through the card's capability mappings, and did not read
 `autonomy.forbidden_actions` at all. 0.4.1 also matches tool names against
-`autonomy.bounded_actions` and `autonomy.forbidden_actions`. An entry matches a tool when the
+`autonomy.bounded_actions` and `autonomy.forbidden_actions`, falling back to the legacy
+`autonomy_envelope.bounded_actions` and `autonomy_envelope.forbidden_actions` when the
+`autonomy` list is missing. An entry matches a tool when the
 whole entry, or the part before `:` of a `"name: description"` entry, equals the tool name,
 ignoring case. Entries are names, not glob patterns.
 
@@ -74,7 +76,7 @@ ignoring case. Entries are names, not glob patterns.
   `bounded_actions` grants every `Bash` call.
 - **A tool named in `bounded_actions` is granted as-is.** That includes a tool the card maps to
   a capability whose required actions are missing from `bounded_actions`. In 0.4.0 that tool
-  raised `capability_exceeded` at severity `high`; in 0.4.1 it passes.
+  raised `capability_exceeded` at severity `high`. In 0.4.1 it passes.
 - **A built-in catalog maps Claude Code's tools to capabilities**, for example `Bash` to
   `code_execution`, `Edit` to `file_write` and `Read` to `file_read`. A tool the card does not
   map is granted when its catalog capability is in `bounded_actions`. If not, it falls through to
@@ -87,9 +89,10 @@ ignoring case. Entries are names, not glob patterns.
   the name it carries is a tool one of the card's capabilities lists, a built-in catalog tool,
   or a built-in catalog capability. `coverage_pct` rises for cards with such entries. Verdicts do
   not depend on coverage.
-- **A list that is not an array counts as empty.** In 0.4.0 an object in `bounded_actions`
-  threw, a string was read as the set of its characters, and `null` fell back to the legacy
-  `autonomy_envelope.bounded_actions` or to empty.
+- **A string or object list counts as empty.** A string or object `bounded_actions` or
+  `forbidden_actions` now counts as empty. In 0.4.0 an object in `bounded_actions` threw and a
+  string was read as the set of its characters. A `null` or missing list still falls back to
+  `autonomy_envelope`, as before.
 
 **What to do:** check the cards you evaluate for tool names in `forbidden_actions`, including
 `"name: description"` entries. Each such tool now fails, even where a capability mapping or a
@@ -104,9 +107,9 @@ behaves differently:
 
 | Input | 0.4.0 (js-yaml 4) | 0.4.1 (js-yaml 5) |
 |---|---|---|
-| Empty, whitespace-only or comment-only text | Returns `undefined` (empty, whitespace) or `null` (comments) | Throws `YAMLException`: "expected a document, but the input is empty" |
+| Empty, whitespace-only or comment-only text | Returns `undefined` (empty or single-line whitespace) or `null` (multi-line whitespace, comments) | Throws `YAMLException`: "expected a document, but the input is empty" |
 | A `<<: *base` merge key | Merges the anchored map's fields | Not merged: the result has a literal `"<<"` key holding the anchored map, so inherited fields are missing |
-| A `!!set` tag | Loads as a map of keys to `null` | Throws `YAMLException` (unknown tag) |
+| A `!!set`, `!!binary`, `!!omap` or `!!pairs` tag (outside the YAML 1.2 core schema) | Loads (`!!set` as a map of keys to `null`) | Throws `YAMLException` (unknown tag) |
 | An unquoted date, such as `2026-12-03` | Loads as a `Date` | Loads as the string `"2026-12-03"` |
 
 Anchors and aliases (`&name`, `*name`) still resolve. Policies built from cards with
