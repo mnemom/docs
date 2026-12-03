@@ -271,11 +271,25 @@ function selfTest() {
     writeFileSync(abs, body);
   };
 
-  // A real target page with two headings → anchors `stability-guarantee`,
-  // `gdpr-overview`.
+  // A real target page → anchors `stability-guarantee`, `gdpr-overview`, and
+  // `4-10-migrating-—-legacy-cards`: Mintlify keeps the em dash and turns the
+  // dot into a hyphen, where GitHub's slugger gives `410-migrating--legacy-cards`.
   mkdoc(
     "concepts/target.mdx",
-    ["---", "title: Target", "---", "", "# Target page", "", "## Stability guarantee", "", "## GDPR overview", ""].join("\n"),
+    [
+      "---",
+      "title: Target",
+      "---",
+      "",
+      "# Target page",
+      "",
+      "## Stability guarantee",
+      "",
+      "## GDPR overview",
+      "",
+      "## 4.10 Migrating — legacy cards",
+      "",
+    ].join("\n"),
   );
 
   // A fixture compliance page exercising every row class.
@@ -299,6 +313,8 @@ function selfTest() {
       "| Bad anchor | **Supported** | x | [Anchor](/concepts/target#nope) |",
       "| Pct anchor | **Supported** | x | [Enc](/concepts/target#stability%2Dguarantee) |",
       "| Malformed pct | **Supported** | x | [Bad](/concepts/target#bad%zz) |",
+      "| Mintlify anchor | **Supported** | x | [Migrate](/concepts/target#4-10-migrating-—-legacy-cards) |",
+      "| GitHub-style anchor | **Supported** | x | [Migrate](/concepts/target#410-migrating--legacy-cards) |",
       "| Not required | **Not on roadmap** | x | — |",
       "| Unknown vocab | **Frobnicated** | x | [Target](/concepts/target) |",
     ].join("\n"),
@@ -320,6 +336,8 @@ function selfTest() {
   assert("resolving page but bad fragment fails 'missing anchor'", reasonFor("Bad anchor") === REASON_MISSING_ANCHOR);
   assert("percent-encoded fragment is decoded before anchor lookup", failFor("Pct anchor").length === 0);
   assert("malformed %-sequence falls back to raw fragment (no crash)", reasonFor("Malformed pct") === REASON_MISSING_ANCHOR);
+  assert("fragment slugged as Mintlify renders it (dotted number, em dash) resolves", failFor("Mintlify anchor").length === 0);
+  assert("GitHub-style fragment for the same heading fails 'missing anchor'", reasonFor("GitHub-style anchor") === REASON_MISSING_ANCHOR);
   assert("non-required status with no evidence is not required", failFor("Not required").length === 0);
   assert("unknown status word fails 'unknown status'", reasonFor("Unknown vocab") === REASON_UNKNOWN_STATUS);
   assert("counters correspond: backedRows + required-failures === requiredRows", r.backedRows + r.failures.filter((f) => f.reason !== REASON_UNKNOWN_STATUS).length === r.requiredRows);
