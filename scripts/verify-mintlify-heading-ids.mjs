@@ -44,8 +44,10 @@
  *
  * EXIT CODES
  *   0  every page's ids are equal.
- *   1  a page differs, or Mintlify's parser failed on a page.
- *   2  bad usage, or no usable `mint` install found.
+ *   1  a page's ids differ (only this).
+ *   2  cannot verify: bad usage, no usable `mint` install, a package missing
+ *      from it, `git ls-files` failed, or Mintlify's parser failed on a page
+ *      and no page differs.
  *
  * NOT IN CI, on purpose: it is deterministic for a pinned mint version, but not
  * trivial. It needs the whole `mint` CLI installed (a large download), which no
@@ -75,6 +77,12 @@ function usage(msg) {
   console.error(
     "Usage: node scripts/verify-mintlify-heading-ids.mjs [--mint <dir>] [--any-version] [--root <dir>] [--max-diffs <n>]",
   );
+  exit(2);
+}
+
+// Exit 2: the comparison could not be made, so neither "equal" nor "differ".
+function cannotVerify(msg) {
+  console.error(`verify-mintlify-heading-ids: cannot verify: ${msg}`);
   exit(2);
 }
 
@@ -153,20 +161,25 @@ function packageDir(name) {
 }
 const load = (name, file) => import(pathToFileURL(join(packageDir(name), file)).href);
 
-const { unified } = await load("unified", "index.js");
-const remarkParse = (await load("remark-parse", "index.js")).default;
-const remarkMdx = (await load("remark-mdx", "index.js")).default;
-const remarkGfm = (await load("remark-gfm", "index.js")).default;
-const remarkFrontmatter = (await load("remark-frontmatter", "index.js")).default;
-const remarkSmartypants = (await load("remark-smartypants", "dist/plugin.js")).default;
-const { slugify, safeCleanHeadingId } = await load("@mintlify/common", "dist/slugify.js");
-const { getTableOfContentsTitle } = await load("@mintlify/common", "dist/mdx/lib/remark-utils.js");
-const { slugifyWithCounter } = await load("@sindresorhus/slugify", "index.js");
-const { visit } = await load("unist-util-visit", "index.js");
-
-const versions = ["@mintlify/common", "@sindresorhus/slugify", "remark-smartypants"]
-  .map((name) => `${name} ${mintVersion(packageDir(name))}`)
-  .join(", ");
+let unified, remarkParse, remarkMdx, remarkGfm, remarkFrontmatter, remarkSmartypants;
+let slugify, safeCleanHeadingId, getTableOfContentsTitle, slugifyWithCounter, visit, versions;
+try {
+  ({ unified } = await load("unified", "index.js"));
+  remarkParse = (await load("remark-parse", "index.js")).default;
+  remarkMdx = (await load("remark-mdx", "index.js")).default;
+  remarkGfm = (await load("remark-gfm", "index.js")).default;
+  remarkFrontmatter = (await load("remark-frontmatter", "index.js")).default;
+  remarkSmartypants = (await load("remark-smartypants", "dist/plugin.js")).default;
+  ({ slugify, safeCleanHeadingId } = await load("@mintlify/common", "dist/slugify.js"));
+  ({ getTableOfContentsTitle } = await load("@mintlify/common", "dist/mdx/lib/remark-utils.js"));
+  ({ slugifyWithCounter } = await load("@sindresorhus/slugify", "index.js"));
+  ({ visit } = await load("unist-util-visit", "index.js"));
+  versions = ["@mintlify/common", "@sindresorhus/slugify", "remark-smartypants"]
+    .map((name) => `${name} ${mintVersion(packageDir(name))}`)
+    .join(", ");
+} catch (err) {
+  cannotVerify(`cannot load Mintlify's modules from ${mintDir}: ${err.message}`);
+}
 console.log(`mint ${mintVersion(mintDir)} at ${mintDir}`);
 console.log(`  ${versions}`);
 
@@ -192,9 +205,14 @@ function mintlifyIds(tree) {
   return ids;
 }
 
-const files = execFileSync("git", ["ls-files", "*.mdx"], { cwd: root, encoding: "utf8" })
-  .split("\n")
-  .filter(Boolean);
+let files;
+try {
+  files = execFileSync("git", ["ls-files", "*.mdx"], { cwd: root, encoding: "utf8" })
+    .split("\n")
+    .filter(Boolean);
+} catch (err) {
+  cannotVerify(`\`git ls-files\` failed in ${root}: ${err.message.split("\n")[0]}`);
+}
 const processor = unified()
   .use(remarkParse)
   .use(remarkMdx)
@@ -237,8 +255,11 @@ console.log(
   `\n${files.length} page(s), ${headings} Mintlify heading id(s); ${matching} equal in place; ` +
     `${pagesDiffering} page(s) differ; ${parseErrors} parse error(s).`,
 );
-if (pagesDiffering || parseErrors) {
+if (pagesDiffering) {
   console.error("✗ verify-mintlify-heading-ids: the slugger does not match Mintlify.");
   exit(1);
+}
+if (parseErrors) {
+  cannotVerify(`Mintlify's parser failed on ${parseErrors} page(s), so their ids were not compared.`);
 }
 console.log("✓ verify-mintlify-heading-ids: every page's heading ids match Mintlify's.");
