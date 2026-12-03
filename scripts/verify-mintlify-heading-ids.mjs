@@ -9,11 +9,13 @@
  *   api-reference included):
  *     Mintlify: the page parsed with the remark plugins Mintlify uses for ids
  *       (remark-parse, remark-mdx, remark-gfm, remark-frontmatter,
- *       remark-smartypants), then for each heading of depth 1-4 the id
- *       @mintlify/common gives (`getTableOfContentsTitle` -> `slugify` with one
- *       `slugifyWithCounter` per page -> `safeCleanHeadingId`, the id the
- *       browser shows). A page with `mode: custom` or `mode: frame` in its
- *       frontmatter has no ids (remarkComponentIds' AVOIDED_PAGE_MODES).
+ *       remark-smartypants), then Mintlify's own `remarkComponentIds` plugin
+ *       from @mintlify/common, given the page's frontmatter. That plugin
+ *       decides which headings get an id (its HEADING_LEVELS, 1-4, and no ids
+ *       on its AVOIDED_PAGE_MODES, `mode: custom` / `frame`) and what the id is
+ *       (`getTableOfContentsTitle` -> `slugify` with one counter per page).
+ *       Each id is then passed through `safeCleanHeadingId`, the id the
+ *       browser shows.
  *     Ours: `pageHeadingIds(content)` from scripts/lib/mintlify-heading-id.mjs.
  *   The two lists must be equal, in order. It prints the page and heading
  *   counts, the number matching, and the first difference on each page that
@@ -69,7 +71,6 @@ import { parse as parseYaml } from "yaml";
 import { pageHeadingIds } from "./lib/mintlify-heading-id.mjs";
 
 const PINNED_MINT = "4.2.930";
-const MODES_WITHOUT_IDS = new Set(["custom", "frame"]);
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 function usage(msg) {
@@ -162,7 +163,7 @@ function packageDir(name) {
 const load = (name, file) => import(pathToFileURL(join(packageDir(name), file)).href);
 
 let unified, remarkParse, remarkMdx, remarkGfm, remarkFrontmatter, remarkSmartypants;
-let slugify, safeCleanHeadingId, getTableOfContentsTitle, slugifyWithCounter, visit, versions;
+let safeCleanHeadingId, remarkComponentIds, visit, versions;
 try {
   ({ unified } = await load("unified", "index.js"));
   remarkParse = (await load("remark-parse", "index.js")).default;
@@ -170,9 +171,11 @@ try {
   remarkGfm = (await load("remark-gfm", "index.js")).default;
   remarkFrontmatter = (await load("remark-frontmatter", "index.js")).default;
   remarkSmartypants = (await load("remark-smartypants", "dist/plugin.js")).default;
-  ({ slugify, safeCleanHeadingId } = await load("@mintlify/common", "dist/slugify.js"));
-  ({ getTableOfContentsTitle } = await load("@mintlify/common", "dist/mdx/lib/remark-utils.js"));
-  ({ slugifyWithCounter } = await load("@sindresorhus/slugify", "index.js"));
+  ({ safeCleanHeadingId } = await load("@mintlify/common", "dist/slugify.js"));
+  ({ remarkComponentIds } = await load(
+    "@mintlify/common",
+    "dist/mdx/plugins/remark/remarkComponentIds.js",
+  ));
   ({ visit } = await load("unist-util-visit", "index.js"));
   versions = ["@mintlify/common", "@sindresorhus/slugify", "remark-smartypants"]
     .map((name) => `${name} ${mintVersion(packageDir(name))}`)
@@ -185,22 +188,24 @@ console.log(`  ${versions}`);
 
 // ── Compare ─────────────────────────────────────────────────────────────────
 
+// Mintlify's remarkComponentIds turns each heading it ids into a `Heading`
+// element carrying an `id` attribute, in document order.
 function mintlifyIds(tree) {
   const fm = tree.children.find((n) => n.type === "yaml");
+  let pageMetadata = {};
   if (fm) {
-    let meta;
     try {
-      meta = parseYaml(fm.value);
+      pageMetadata = parseYaml(fm.value) ?? {};
     } catch {
-      meta = null;
+      pageMetadata = {};
     }
-    if (meta && MODES_WITHOUT_IDS.has(meta.mode)) return [];
   }
-  const counter = slugifyWithCounter();
+  remarkComponentIds(pageMetadata)(tree);
   const ids = [];
-  visit(tree, "heading", (node) => {
-    if (node.depth > 4) return;
-    ids.push(safeCleanHeadingId(slugify(getTableOfContentsTitle(node), counter)));
+  visit(tree, "mdxJsxFlowElement", (node) => {
+    if (node.name !== "Heading") return;
+    const id = node.attributes.find((attr) => attr.name === "id")?.value;
+    if (typeof id === "string") ids.push(safeCleanHeadingId(id));
   });
   return ids;
 }
