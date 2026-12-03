@@ -24,6 +24,7 @@ Gemini), and what the gateway does when they are missing or wrong.
 - With no header, the gateway reads only the ids your client already sends natively. Today that is Claude Code's own headers on the Anthropic route and nothing else.
 - With neither, the request is a **main turn**: an ordinary turn on the main thread, with no working directory and no tool map. Leaving every header out is always safe.
 - The gateway never reads your user-agent or your prompt text to work out what a request is.
+- Your client sets `X-Mnemom-Harness` (your SDK, a wrapper, or a future `mnemom agent` launcher). Until it does, an undeclared harness gets no implicit goal.
 
 ## Headers
 
@@ -34,6 +35,7 @@ Gemini), and what the gateway does when they are missing or wrong.
 | `X-Mnemom-Parent-Thread-Id` | The thread that started this one. Read only together with a thread id | 64 characters |
 | `X-Mnemom-Workdir` | The agent's working directory: an absolute path, percent-encoded | 2,048 characters encoded, 1,024 bytes decoded |
 | `X-Mnemom-Tool-Map` | Which of your tools write, run commands, read, fetch or delegate | 4,096 characters, 128 tool names |
+| `X-Mnemom-Harness` | The name of your client, as a lower-case token: `codex-cli`, `gemini-cli`, `claude-code` | 64 characters |
 
 Header names are case-insensitive. Send each header once.
 
@@ -92,6 +94,26 @@ Use your tools' exact names; they are case-sensitive. A tool may appear under mo
 than one role. A tool you leave out is **unclassified**, and the gateway treats it as
 unknown, never as read-only.
 
+### Harness
+
+```http
+X-Mnemom-Harness: codex-cli
+```
+
+Names the client program that sent the request. The gateway uses it for one thing: to pick the
+reader that knows where that client puts your own words, so that text the client adds around
+your prompt (project rules, environment details) is never taken as your goal. It is never
+guessed from the user-agent, the tools or the prompt.
+
+| Value | Read as |
+|---|---|
+| `codex-cli` | Codex CLI on the Responses or Chat route: environment context and `AGENTS.md` are the client's |
+| `gemini-cli` | Gemini CLI on the generateContent route: the session context, which carries `GEMINI.md`, is the client's |
+
+A name the gateway has no reader for, or no name at all, gets no implicit goal. A sealed contract
+does not depend on it. Implicit goals for these clients are off unless the deployment turns them
+on.
+
 ## When a header is wrong
 
 A header that is present but unusable (an unknown class, a thread id with a space,
@@ -120,6 +142,7 @@ fields you send.
 |---|---|
 | `X-Claude-Code-Request-Class` | The request class (`workflow` is `background`, `auxiliary` is `side_query`) |
 | `X-Claude-Code-Agent-Id` and `X-Claude-Code-Parent-Agent-Id` | The thread and its parent |
+| The Anthropic route with Claude Code's own headers | The harness `claude-code` |
 | Its environment block | The working directory |
 | Its built-in tool names (`Edit`, `Write`, `Bash`, `Read`, `Grep`, `WebFetch`, `Task` and others) | The tool map |
 
