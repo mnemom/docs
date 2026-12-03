@@ -24,7 +24,8 @@
  *      rules and its duplicate counter (`-2`, `-3`): see
  *      scripts/lib/mintlify-heading-id.mjs.
  *   3. Extracts internal links carrying a `#fragment` — both Markdown
- *      `[text](/path#frag)` / `[text](#frag)` and JSX `href="…#frag"` — and,
+ *      `[text](/path#frag)` / `[text](#frag)` and JSX `href="…#frag"`, and
+ *      absolute links to this site (`https://docs.mnemom.ai/path#frag`) — and,
  *      when the destination resolves to a local page, asserts the fragment is
  *      one of that page's anchors. Same-page links (`#frag`) resolve against the
  *      current file. Links whose page does NOT resolve are left to
@@ -75,16 +76,21 @@ export function extractAnchors(content) {
 // ── Link extraction ──────────────────────────────────────────────────────────
 // Pulls internal links that carry a `#fragment` out of one document.
 // Returns [{ page, fragment, raw }] where `page` is the internal route (no
-// fragment) or null for a same-page link. External/mailto/relative-file links
-// and fragment-less links are skipped.
+// fragment) or null for a same-page link. An absolute link to this site
+// (https://docs.mnemom.ai/path#frag) is checked as the route `/path`. Other
+// external/mailto/relative-file links and fragment-less links are skipped.
+const DOCS_ORIGIN_RE = /^https?:\/\/docs\.mnemom\.ai(?=[/?]|$)/i;
+
 export function extractFragmentLinks(content) {
   const out = [];
   const push = (href) => {
     const hashIdx = href.indexOf("#");
     if (hashIdx < 0) return; // no fragment — not our concern
-    const pageRaw = href.slice(0, hashIdx);
+    let pageRaw = href.slice(0, hashIdx);
     const fragment = href.slice(hashIdx + 1);
     if (!fragment) return; // bare "#" / empty fragment
+    const site = DOCS_ORIGIN_RE.exec(pageRaw);
+    if (site) pageRaw = pageRaw.slice(site[0].length).split("?")[0] || "/";
     if (pageRaw === "") {
       out.push({ page: null, fragment, raw: href }); // same-page link
       return;
@@ -260,7 +266,10 @@ function selfTest() {
       "Broken [self](#no-such-section).", // BROKEN same-page
       "In a fence the anchor must be absent:",
       "[fenced](/concepts/target#new-id-format).", // BROKEN — heading was inside a code fence
+      "Absolute [abs](https://docs.mnemom.ai/concepts/target#stability-guarantee).", // valid — this site, absolute
+      "Absolute stale [abs-gh](https://docs.mnemom.ai/concepts/target/#041-2026-12-03).", // BROKEN — GitHub-style slug, absolute
       "External [x](https://example.com/page#frag) is ignored.", // ignored (external)
+      "Other host [w](https://www.mnemom.ai/concepts/target#www-only) is ignored.", // ignored (not docs.mnemom.ai)
       "Page-only [y](/concepts/target) is ignored.", // ignored (no fragment)
     ].join("\n"),
   );
@@ -288,6 +297,14 @@ function selfTest() {
     !isBroken("nested-tag-section"),
   );
   assert("valid same-page anchor #changelog resolves", !isBroken("changelog"));
+  assert(
+    "absolute https://docs.mnemom.ai/… link with a real anchor resolves",
+    !isBroken("stability-guarantee"),
+  );
+  assert(
+    "absolute https://docs.mnemom.ai/… link with a GitHub-style slug is reported",
+    isBroken("041-2026-12-03"),
+  );
   assert("non-existent cross-page anchor is reported", isBroken("does-not-exist"));
   assert("non-existent same-page anchor is reported", isBroken("no-such-section"));
   assert(
@@ -300,7 +317,10 @@ function selfTest() {
       "a-hash-inside-frontmatter-must-not-become-an-anchor",
     ),
   );
-  assert("external and fragment-less links are ignored", r.broken.length === 4);
+  assert(
+    "external, other-host and fragment-less links are ignored",
+    r.broken.length === 5 && !isBroken("www-only") && !isBroken("frag"),
+  );
 
   // Real-file assertion (CWD-independent via import.meta.url): the production
   // heading `## Registration` in concepts/agent-identity.mdx must slugify to the
