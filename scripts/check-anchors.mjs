@@ -18,10 +18,11 @@
  *      nav is .mdx). Repo-internal .md artifacts (specs/, app_docs/, AGENTS.md)
  *      are working notes, not rendered pages, and quote example links in prose,
  *      so they are intentionally out of scope.
- *   2. For each page, extracts the set of heading anchors a Markdown renderer
- *      would emit — ATX headings only, OUTSIDE YAML frontmatter and fenced code
- *      blocks — slugified with a GitHub-slugger-compatible algorithm and the
- *      duplicate-suffix (`-1`, `-2`) disambiguation GitHub applies.
+ *   2. For each page, computes the set of heading ids Mintlify renders —
+ *      ATX headings of levels 1-4, OUTSIDE YAML frontmatter and fenced code
+ *      blocks, none on `mode: custom|frame` pages — with Mintlify's own slug
+ *      rules and its duplicate counter (`-2`, `-3`): see
+ *      scripts/lib/mintlify-heading-id.mjs.
  *   3. Extracts internal links carrying a `#fragment` — both Markdown
  *      `[text](/path#frag)` / `[text](#frag)` and JSX `href="…#frag"` — and,
  *      when the destination resolves to a local page, asserts the fragment is
@@ -34,16 +35,11 @@
  * Sibling to check-path-references.mjs / check-links-local.mjs; same contract:
  *   Exits 0 when every fragment resolves, 1 on any unresolved anchor (or a
  *   failed self-test / read error), 2 on bad CLI usage. No new dependencies —
- *   the slugifier is inlined.
+ *   the slugger is a local module.
  *
- * Known limitation: the inlined slugifier targets GitHub-slugger semantics.
- * Mintlify's renderer (@sindresorhus/slugify under the hood) agrees for the
- * ASCII headings in this tree, but the two diverge on non-ASCII characters
- * (e.g. a `§`-prefixed heading yields no clean anchor under EITHER, so such a
- * deep link is correctly flagged), on separator collapsing, and on the
- * duplicate-heading counter (GitHub `-1`, Mintlify `-2`). No current link hits
- * those cases; revisit the slugifier if non-ASCII or duplicate-target headings
- * are linked.
+ * The ids match docs.mnemom.ai: the slugger reproduces all 2,737 heading ids
+ * Mintlify's own pipeline (mint CLI @mintlify/common + remark-smartypants)
+ * gives for the 843 pages in this tree.
  */
 
 import {
@@ -58,76 +54,22 @@ import { dirname, join, relative, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { argv, exit } from "node:process";
-import { stripHtmlTags } from "./lib/strip-html-tags.mjs";
+import { headingId, pageHeadingIds } from "./lib/mintlify-heading-id.mjs";
 
-// ── Slugifier ──────────────────────────────────────────────────────────────
-// GitHub-slugger-compatible: lowercase, strip a fixed punctuation set, spaces
-// → hyphens. Underscores and existing hyphens are preserved (so `agent_hash`
-// stays intact). Kept in sync with github-slugger's regex so the anchors we
-// compute match what Mintlify renders for this tree's ASCII headings.
-const SLUG_STRIP =
-  /[\u2000-\u206F\u2E00-\u2E7F\\'!"#$%&()*+,./:;<=>?@[\]^`{|}~\u2019]/g;
+// ── Heading ids ──────────────────────────────────────────────────────────────
+// The ids are computed exactly as Mintlify renders them (dots become hyphens,
+// `+`, `/`, `%`, `&` and `—` survive, repeats get `-2`, `-3`, ...): see
+// scripts/lib/mintlify-heading-id.mjs, which was checked against every heading
+// of the live site.
 
+/** The rendered id of one heading's text (no per-page repeat counter). */
 export function slugify(text) {
-  return text
-    .trim()
-    .toLowerCase()
-    .replace(SLUG_STRIP, "")
-    .replace(/ /g, "-");
+  return headingId(text);
 }
 
-// Reduce a raw heading line to its rendered text before slugifying: drop the
-// leading `#`s and any ATX closing `#`s, unwrap images/links to their text,
-// and strip inline HTML tags. Formatting markers (`*`, backticks, …) are left
-// for SLUG_STRIP to remove.
-function headingText(rawLine) {
-  let t = rawLine.replace(/^#{1,6}\s+/, "").replace(/\s+#+\s*$/, "");
-  t = t.replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1"); // images → alt text
-  t = t.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1"); // links → link text
-  t = stripHtmlTags(t); // inline HTML tags (loop-until-stable; MNE-3528)
-  return t.trim();
-}
-
-// ── Heading / anchor extraction ──────────────────────────────────────────────
-// Returns the Set of anchors a renderer would emit for a page: ATX headings
-// outside YAML frontmatter and fenced code blocks, slugified, with GitHub's
-// duplicate-suffix disambiguation.
+/** The Set of heading ids Mintlify renders for a page. */
 export function extractAnchors(content) {
-  const anchors = new Set();
-  const seen = new Map(); // base slug → times used (for -1/-2 suffixing)
-  const lines = content.split(/\r?\n/);
-
-  let i = 0;
-  // Skip a leading YAML frontmatter block (`---` … `---`).
-  if (lines[0] !== undefined && lines[0].trim() === "---") {
-    i = 1;
-    while (i < lines.length && lines[i].trim() !== "---") i++;
-    if (i < lines.length) i++; // consume the closing fence
-  }
-
-  let fence = null; // active code-fence marker (``` or ~~~) or null
-  for (; i < lines.length; i++) {
-    const line = lines[i];
-    const fenceMatch = line.match(/^\s*(```+|~~~+)/);
-    if (fenceMatch) {
-      const marker = fenceMatch[1][0];
-      if (fence === null) fence = marker;
-      else if (marker === fence) fence = null;
-      continue;
-    }
-    if (fence !== null) continue; // inside a code block — never a heading
-
-    const h = line.match(/^(#{1,6})\s+(.*\S)\s*$/);
-    if (!h) continue;
-
-    const anchor = slugify(headingText(line));
-    if (!anchor) continue;
-
-    const n = seen.get(anchor) ?? 0;
-    seen.set(anchor, n + 1);
-    anchors.add(n === 0 ? anchor : `${anchor}-${n}`);
-  }
-  return anchors;
+  return new Set(pageHeadingIds(content));
 }
 
 // ── Link extraction ──────────────────────────────────────────────────────────
@@ -292,9 +234,13 @@ function selfTest() {
       "",
       "## Registration",
       "",
-      "## Registration", // duplicate → second slug is `registration-1`
+      "## Registration", // duplicate → Mintlify's second slug is `registration-2`
       "",
       "## Nested <<b>b>tag section", // nested inline HTML → rendered text "Nested tag section" (MNE-3528)
+      "",
+      "## 4.10 Migrating from the legacy format", // dots become hyphens → `4-10-migrating-…`
+      "",
+      "## 0.4.1 (2026-12-03)", // a release heading → `0-4-1-2026-12-03`
     ].join("\n"),
   );
 
@@ -304,7 +250,10 @@ function selfTest() {
       "# Changelog",
       "",
       "See [Target](/concepts/target#registration) for details.", // valid cross-page
-      "See [Dupe](/concepts/target#registration-1) too.", // valid duplicate anchor
+      "See [Dupe](/concepts/target#registration-2) too.", // valid duplicate anchor
+      "See [Dotted](/concepts/target#4-10-migrating-from-the-legacy-format).", // valid — dots are hyphens
+      "See [Release](/concepts/target#0-4-1-2026-12-03).", // valid release heading
+      "Stale [gh](/concepts/target#410-migrating-from-the-legacy-format).", // BROKEN — GitHub-style slug
       "See [Nested](/concepts/target#nested-tag-section) too.", // valid — nested-tag heading strips cleanly
       "Jump to [Changelog](#changelog).", // valid same-page
       "Broken [ref](/concepts/target#does-not-exist).", // BROKEN cross-page
@@ -322,8 +271,17 @@ function selfTest() {
   assert("scanned both fixture pages", r.scanned === 2);
   assert("valid cross-page anchor #registration resolves", !isBroken("registration"));
   assert(
-    "duplicate heading disambiguates to #registration-1",
-    !isBroken("registration-1"),
+    "duplicate heading disambiguates to #registration-2 (Mintlify's counter)",
+    !isBroken("registration-2"),
+  );
+  assert(
+    "dotted version heading resolves as #4-10-migrating-from-the-legacy-format",
+    !isBroken("4-10-migrating-from-the-legacy-format"),
+  );
+  assert("release heading resolves as #0-4-1-2026-12-03", !isBroken("0-4-1-2026-12-03"));
+  assert(
+    "GitHub-style dotless slug #410-… is reported (it misses on the live site)",
+    isBroken("410-migrating-from-the-legacy-format"),
   );
   assert(
     "nested-tag heading strips to #nested-tag-section and resolves",
@@ -342,7 +300,7 @@ function selfTest() {
       "a-hash-inside-frontmatter-must-not-become-an-anchor",
     ),
   );
-  assert("external and fragment-less links are ignored", r.broken.length === 3);
+  assert("external and fragment-less links are ignored", r.broken.length === 4);
 
   // Real-file assertion (CWD-independent via import.meta.url): the production
   // heading `## Registration` in concepts/agent-identity.mdx must slugify to the
