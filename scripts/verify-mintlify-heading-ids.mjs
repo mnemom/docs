@@ -41,8 +41,9 @@
  *   script's. Other options: `--root <dir>` (docs root, default the repo),
  *   `--max-diffs <n>` (differences printed, default 20).
  *
- *   Last run (mint 4.2.930: @mintlify/common 1.0.1168, @sindresorhus/slugify
- *   2.2.0, remark-smartypants 3.0.2): 843 pages, 2,737 heading ids, all equal.
+ *   Last run 2026-12-04 on main @ 164052d8 (mint 4.2.930: @mintlify/common
+ *   1.0.1168, @sindresorhus/slugify 2.2.0, remark-smartypants 3.0.2): 845
+ *   pages, 2,751 heading ids, all equal.
  *
  * EXIT CODES
  *   0  every page's ids are equal.
