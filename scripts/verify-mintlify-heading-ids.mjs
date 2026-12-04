@@ -47,9 +47,11 @@
  * EXIT CODES
  *   0  every page's ids are equal.
  *   1  a page's ids differ (only this).
- *   2  cannot verify: bad usage, no usable `mint` install, a package missing
- *      from it, `git ls-files` failed, or Mintlify's parser failed on a page
- *      and no page differs.
+ *   2  cannot verify: bad usage, `yaml` not installed (`npm ci`), no usable
+ *      `mint` install, a package missing from it, `git ls-files` failed, or
+ *      Mintlify's parser failed on a page and no page differs.
+ *   Tested by scripts/verify-mintlify-heading-ids.test.mjs (`npm run
+ *   test:verify-mintlify-heading-ids`) against a stub mint install.
  *
  * NOT IN CI, on purpose: it is deterministic for a pinned mint version, but not
  * trivial. It needs the whole `mint` CLI installed (a large download), which no
@@ -67,7 +69,6 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { exit } from "node:process";
-import { parse as parseYaml } from "yaml";
 import { pageHeadingIds } from "./lib/mintlify-heading-id.mjs";
 
 const PINNED_MINT = "4.2.930";
@@ -87,6 +88,18 @@ function cannotVerify(msg) {
   exit(2);
 }
 
+// `yaml` is this repo's dependency (`npm ci`). Imported here, not statically,
+// so a missing install is exit 2 (cannot verify), not Node's crash exit 1,
+// which would read as "ids differ".
+let parseYaml;
+try {
+  ({ parse: parseYaml } = await import("yaml"));
+} catch (err) {
+  cannotVerify(
+    `cannot load \`yaml\` (run \`npm ci\`): ${err.message.split("\n")[0]}`,
+  );
+}
+
 let values;
 try {
   ({ values } = parseArgs({
@@ -103,7 +116,8 @@ try {
 }
 if (values.help) usage();
 const maxDiffs = Number(values["max-diffs"]);
-if (!Number.isInteger(maxDiffs) || maxDiffs < 0) usage("--max-diffs must be a whole number");
+if (!Number.isInteger(maxDiffs) || maxDiffs < 0)
+  usage("--max-diffs must be a whole number");
 const root = resolve(values.root ?? repoRoot);
 
 // ── Find the mint CLI ───────────────────────────────────────────────────────
@@ -121,10 +135,13 @@ function mintCandidates() {
   const found = [];
   const npxCache = join(homedir(), ".npm", "_npx");
   if (existsSync(npxCache)) {
-    for (const hash of readdirSync(npxCache)) found.push(join(npxCache, hash, "node_modules", "mint"));
+    for (const hash of readdirSync(npxCache))
+      found.push(join(npxCache, hash, "node_modules", "mint"));
   }
   try {
-    const globalRoot = execFileSync("npm", ["root", "-g"], { encoding: "utf8" }).trim();
+    const globalRoot = execFileSync("npm", ["root", "-g"], {
+      encoding: "utf8",
+    }).trim();
     found.push(join(globalRoot, "mint"));
   } catch {
     // no npm on PATH: only the npx cache and --mint are searched
@@ -137,7 +154,8 @@ const mintDir =
   candidates.find((dir) => mintVersion(dir) === PINNED_MINT) ??
   (values["any-version"] ? candidates[0] : undefined);
 if (!mintDir) {
-  const seen = candidates.map((d) => `${d} (${mintVersion(d)})`).join(", ") || "none";
+  const seen =
+    candidates.map((d) => `${d} (${mintVersion(d)})`).join(", ") || "none";
   usage(
     `no mint@${PINNED_MINT} install found (seen: ${seen}). ` +
       `Run \`npx -y mint@${PINNED_MINT} --version\`, or pass --mint <dir> [--any-version].`,
@@ -152,7 +170,10 @@ function packageDir(name) {
     const candidate = join(dir, "node_modules", name);
     if (existsSync(join(candidate, "package.json"))) return candidate;
     const sibling = join(dirname(dir), name);
-    if (dirname(dir).endsWith("node_modules") && existsSync(join(sibling, "package.json"))) {
+    if (
+      dirname(dir).endsWith("node_modules") &&
+      existsSync(join(sibling, "package.json"))
+    ) {
       return sibling;
     }
     const parent = dirname(dir);
@@ -160,9 +181,15 @@ function packageDir(name) {
     dir = parent;
   }
 }
-const load = (name, file) => import(pathToFileURL(join(packageDir(name), file)).href);
+const load = (name, file) =>
+  import(pathToFileURL(join(packageDir(name), file)).href);
 
-let unified, remarkParse, remarkMdx, remarkGfm, remarkFrontmatter, remarkSmartypants;
+let unified,
+  remarkParse,
+  remarkMdx,
+  remarkGfm,
+  remarkFrontmatter,
+  remarkSmartypants;
 let safeCleanHeadingId, remarkComponentIds, visit, versions;
 try {
   ({ unified } = await load("unified", "index.js"));
@@ -170,7 +197,8 @@ try {
   remarkMdx = (await load("remark-mdx", "index.js")).default;
   remarkGfm = (await load("remark-gfm", "index.js")).default;
   remarkFrontmatter = (await load("remark-frontmatter", "index.js")).default;
-  remarkSmartypants = (await load("remark-smartypants", "dist/plugin.js")).default;
+  remarkSmartypants = (await load("remark-smartypants", "dist/plugin.js"))
+    .default;
   ({ safeCleanHeadingId } = await load("@mintlify/common", "dist/slugify.js"));
   ({ remarkComponentIds } = await load(
     "@mintlify/common",
@@ -181,7 +209,9 @@ try {
     .map((name) => `${name} ${mintVersion(packageDir(name))}`)
     .join(", ");
 } catch (err) {
-  cannotVerify(`cannot load Mintlify's modules from ${mintDir}: ${err.message}`);
+  cannotVerify(
+    `cannot load Mintlify's modules from ${mintDir}: ${err.message}`,
+  );
 }
 console.log(`mint ${mintVersion(mintDir)} at ${mintDir}`);
 console.log(`  ${versions}`);
@@ -212,11 +242,16 @@ function mintlifyIds(tree) {
 
 let files;
 try {
-  files = execFileSync("git", ["ls-files", "*.mdx"], { cwd: root, encoding: "utf8" })
+  files = execFileSync("git", ["ls-files", "*.mdx"], {
+    cwd: root,
+    encoding: "utf8",
+  })
     .split("\n")
     .filter(Boolean);
 } catch (err) {
-  cannotVerify(`\`git ls-files\` failed in ${root}: ${err.message.split("\n")[0]}`);
+  cannotVerify(
+    `\`git ls-files\` failed in ${root}: ${err.message.split("\n")[0]}`,
+  );
 }
 const processor = unified()
   .use(remarkParse)
@@ -237,7 +272,9 @@ for (const file of files) {
     want = mintlifyIds(await processor.run(processor.parse(src)));
   } catch (err) {
     parseErrors++;
-    console.error(`  ✗ ${file}: Mintlify's parser failed: ${String(err.message).split("\n")[0]}`);
+    console.error(
+      `  ✗ ${file}: Mintlify's parser failed: ${String(err.message).split("\n")[0]}`,
+    );
     continue;
   }
   const got = pageHeadingIds(src);
@@ -252,7 +289,9 @@ for (const file of files) {
   if (printed++ < maxDiffs) {
     const i = want.findIndex((id, k) => id !== got[k]);
     const k = i < 0 ? want.length : i;
-    console.error(`  ✗ ${file} heading #${k + 1}: Mintlify "${want[k]}", ours "${got[k]}"`);
+    console.error(
+      `  ✗ ${file} heading #${k + 1}: Mintlify "${want[k]}", ours "${got[k]}"`,
+    );
   }
 }
 
@@ -261,10 +300,16 @@ console.log(
     `${pagesDiffering} page(s) differ; ${parseErrors} parse error(s).`,
 );
 if (pagesDiffering) {
-  console.error("✗ verify-mintlify-heading-ids: the slugger does not match Mintlify.");
+  console.error(
+    "✗ verify-mintlify-heading-ids: the slugger does not match Mintlify.",
+  );
   exit(1);
 }
 if (parseErrors) {
-  cannotVerify(`Mintlify's parser failed on ${parseErrors} page(s), so their ids were not compared.`);
+  cannotVerify(
+    `Mintlify's parser failed on ${parseErrors} page(s), so their ids were not compared.`,
+  );
 }
-console.log("✓ verify-mintlify-heading-ids: every page's heading ids match Mintlify's.");
+console.log(
+  "✓ verify-mintlify-heading-ids: every page's heading ids match Mintlify's.",
+);
