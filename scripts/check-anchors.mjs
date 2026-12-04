@@ -38,9 +38,10 @@
  *   failed self-test / read error), 2 on bad CLI usage. No new dependencies —
  *   the slugger is a local module.
  *
- * The ids match docs.mnemom.ai: the slugger reproduces all 2,737 heading ids
+ * The ids match docs.mnemom.ai: the slugger reproduces all 2,751 heading ids
  * Mintlify's own pipeline (mint CLI @mintlify/common + remark-smartypants)
- * gives for the 843 pages in this tree.
+ * gives for the 845 pages in this tree (scripts/verify-mintlify-heading-ids.mjs,
+ * mint 4.2.930, main @ 164052d8).
  */
 
 import {
