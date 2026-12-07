@@ -41,7 +41,10 @@ On such a card, `evaluatePolicy` raises an `unmapped_denied` violation at severi
 every tool that has no capability mapping and is not granted by `bounded_actions` (see the next
 section). The verdict is `fail` where it was `pass`.
 
-Cards that set either field are unaffected.
+Cards that set `allow_unmapped_tools` to `true` or `false`, or set `unmapped_tool_action`, are
+unaffected. `allow_unmapped_tools` counts only when it is a boolean: a card that sets it to
+anything else (for example the string `"true"`) and has no `unmapped_tool_action` also moves
+from allow to deny.
 
 **What to do:**
 
@@ -89,9 +92,10 @@ ignoring case. Entries are names, not glob patterns.
   the name it carries is a tool one of the card's capabilities lists, a built-in catalog tool,
   or a built-in catalog capability. `coverage_pct` rises for cards with such entries. Verdicts do
   not depend on coverage.
-- **A string or object `bounded_actions` or `forbidden_actions` counts as empty.** In 0.4.0 an
-  object in `bounded_actions` threw and a string was read as the set of its characters. A `null`
-  or missing list still falls back to `autonomy_envelope`, as before.
+- **A `bounded_actions` or `forbidden_actions` that is not an array counts as empty.** That
+  covers a string, number, boolean or object. In 0.4.0 an object, number or boolean in
+  `bounded_actions` threw and a string was read as the set of its characters. A `null` or
+  missing list still falls back to `autonomy_envelope`, as before.
 
 **What to do:** check the cards you evaluate for tool names in `forbidden_actions`, including
 `"name: description"` entries. Each such tool now fails, even where a capability mapping or a
@@ -110,12 +114,14 @@ behaves differently:
 | A `<<: *base` merge key | Merges the anchored map's fields | Not merged: the result has a literal `"<<"` key holding the anchored map, so inherited fields are missing |
 | A `!!set`, `!!binary`, `!!omap` or `!!pairs` tag (outside the YAML 1.2 core schema) | Loads (`!!set` as a map of keys to `null`) | Throws `YAMLException` (unknown tag) |
 | An unquoted date, such as `2026-12-03` | Loads as a `Date` | Loads as the string `"2026-12-03"` |
+| An unquoted number with `_` separators (`1_000`, `1_000.5`) or a `0b` prefix (`0b101`) | Loads as a number | Loads as a string. Hex (`0x1F`) and `0o` octal still load as numbers |
 
 Anchors and aliases (`&name`, `*name`) still resolve. Policies built from cards with
 `extractPolicyFromCard` do not go through `loadFromYAML`, so they are unaffected.
 
-**What to do:** if you load policies from YAML, check for empty files, merge keys and unquoted
-dates. Write merged fields out in full instead of using `<<`.
+**What to do:** if you load policies from YAML, check for empty files, merge keys, unquoted
+dates and numbers written with `_` or `0b`. The only numeric policy field is
+`defaults.grace_period_hours`. Write merged fields out in full instead of using `<<`.
 
 ### Catalog v1.2 and v1.2.1
 
