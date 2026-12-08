@@ -173,6 +173,26 @@ Concurrent requests for the same checkpoint never queue two proofs. In-flight pr
 
 Proving is asynchronous. The checkpoint verdict is returned immediately; the proof is generated in the background and attached to the certificate when complete. A background proof can be queued and proved in a batch, so it can take up to about 25 minutes to complete. A proof you request with [`POST /v1/checkpoints/{checkpoint_id}/prove`](/api-reference/endpoint/post-checkpoints-id-prove) is sent to the prover at once.
 
+<Note>
+  Batched proving and the prove-on-open behaviour below are rolling out region by region. Until they reach the region that serves your account, a background proof is sent to the prover as soon as the checkpoint is recorded and is usually complete within a minute or two. Opening a proof then returns its current state without a `verdict_derivation_status` or `poll_after_ms`. Your client can handle both: treat `verdict_derivation_status` and `poll_after_ms` as optional, and poll until the proof is `completed` or `failed`.
+</Note>
+
+Opening a proof that is still waiting for its batch, or one that failed and is waiting to be retried, also sends it to the prover at once, so it is usually ready in about 20 seconds. Each of these counts as opening it:
+
+- fetching the certificate,
+- reading the proof with [`GET /v1/checkpoints/{checkpoint_id}/proof`](/api-reference/endpoint/get-checkpoints-id-proof),
+- verifying the certificate with `POST /v1/verify`, when its signature check passes.
+
+While the proof is being generated:
+
+- The certificate's `proofs.verdict_derivation` stays `null`, and `proofs.verdict_derivation_status` reads `{status: "proving", poll_after_ms, expected_ready_ms}`. Fetch the certificate again after `poll_after_ms` to pick up the proof.
+- `GET .../proof` adds `poll_after_ms` to a `pending` or `proving` proof, and to a `failed` proof that will be retried.
+- `POST /v1/verify` reports `checks.verdict_derivation_status: "proving"`. Its `valid` result is the same as for a certificate without a proof, because the proof is an optional, additional guarantee.
+
+While proofs are batched, `GET .../proof` also adds `poll_after_ms` to a `deferred` proof. Opening it does not send it to the prover; it is resolved as described in [Proof status and failures](#proof-status-and-failures).
+
+Opening a proof that has already completed, or a `failed` proof that will not be retried, returns it as before.
+
 ### Proof status and failures
 
 Poll [`GET /v1/checkpoints/{checkpoint_id}/proof`](/api-reference/endpoint/get-checkpoints-id-proof) to follow a proof. Its `status` is one of `pending`, `proving`, `completed` or `failed` for a proof queued directly. A deferred proof reads `deferred` until DDR or an on-demand request resolves it, then `skipped_card_gap`, `skipped_noise` or `pending`. A proof retired permanently without a result reads `dead_lettered`.
