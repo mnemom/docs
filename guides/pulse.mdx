@@ -1,0 +1,219 @@
+---
+title: "Mnemom Pulse"
+description: "What Mnemom Pulse reads, how to run it, how to read the brief it produces, what Mnemom keeps, how to save and verify a report, and how to connect Anthropic usage without a key."
+sidebarTitle: "Mnemom Pulse"
+icon: "file-chart-column"
+keywords: ["pulse", "org scan", "value report", "brief", "pull requests", "anthropic usage", "workload identity federation"]
+---
+
+Mnemom Pulse reads your GitHub pull requests and, if you connect it, your Anthropic usage. It then writes a short brief: the few things worth knowing about how your team ships with AI, what each is based on, and where to start. Every report is signed by Mnemom.
+
+<Note>
+  Pulse is switched on one org at a time, by Mnemom or with a Pulse invitation. Until it is on for your org, the Pulse page does not open. Pulse used to be called Org Scan, and the pages and API routes still use `org-scan` and `scan` in their names.
+</Note>
+
+## Run Pulse
+
+Pulse runs from the Mnemom site. Open **Settings**, then **Pulse** under your organization (`/settings/organization/scan`). Only an owner or admin of the org sees it and can start a scan.
+
+The page has two tabs: **Scan** and **Reports**. On **Scan**, Pulse asks for two things:
+
+- **Install the Mnemom Scan App on GitHub** on the repositories you want read. An organization owner or repository admin installs the app. It is read-only: it asks for repository metadata, pull requests and checks, and has no access to your code.
+- **Connect Anthropic usage.** This is optional. Choose one way to give Pulse your Anthropic spend:
+  - **Type a figure**: your approximate monthly Anthropic spend in whole US dollars. The report shows it as your own figure, not a measured one.
+  - **Paste a temporary key**: a Claude Console Admin key that expires in 3 hours. It is used once, when the scan starts. An optional Claude Enterprise analytics key with the `read:analytics` scope only can go beside it.
+  - **Advanced**: workload identity federation, for organizations that do not allow a pasted key. No key is created or stored. See [Connect Anthropic usage without a key](#connect-anthropic-usage-without-a-key).
+
+  Where Mnemom has switched it on, you can also upload a **Claude.ai spend report** (in claude.ai: Analytics, Overview, Export spend report).
+
+Tick the repositories, then press **Run Pulse**. The report shows on the page when the scan finishes and is kept under **Reports**.
+
+## The period it covers
+
+The report covers the 13 most recent full weeks, in UTC, each starting on a Monday. The week in progress is never included. Trends compare the first four weeks of that window with the last four.
+
+## Read the brief
+
+The page you see, and the page you download, is the brief. From the top:
+
+- **Bottom line**: two measured sentences about your org.
+- **The things you need to know**: at most three findings, plus one thing going well. Findings are grouped into families, **Oversight**, **Spend** and **Flow**, and each family appears once. Each finding carries a band word: **In good shape**, **Worth a look**, **Pay attention** or **Keep an eye on**. Band words come from cut points printed at the end of the brief. They are not a score.
+- **Where to start**: the Mnemom product that addresses the top finding, with the fee line and a way to ask for access for your org.
+- **Supporting evidence**: the counts and ranges behind the findings.
+- **How this report was made**: folds with the method, the **Cut points**, **Health notes** (things noticed that are not counted as savings), and a record of the rule table, the scan id and when the report was made.
+
+### Measured, estimate and projection
+
+Every figure says how it was arrived at.
+
+- **Measured** figures are counted from GitHub or read from your Anthropic usage.
+- **Estimates** are worked out from those counts.
+- **Projections** look forward from the pace of recent weeks.
+- **A range** is a 95% confidence interval.
+- **AI-assisted counts are a floor.** Pulse only knows a pull request is AI-assisted when it carries a mark of an AI tool, so some AI-assisted work is counted as other work.
+
+### Minimum sample
+
+A figure for the whole org needs at least 20 pull requests. The one exception is the count of merges with no approving review when every merged pull request was read. A comparison between AI-assisted work and other work needs at least 20 in each group. Below that, the figure is not shown. A median time to merge is shown only for a group with at least 20 merged pull requests.
+
+### The review figures
+
+Two figures come from pull-request reviews read on a sample.
+
+- **Sent back for changes.** A floor: Pulse does not see changes asked for outside GitHub.
+- **Merged with no approving review from a person on GitHub.** An approval from a bot or app does not count. When every merged pull request was read, it is a count. Otherwise it is a share with a 95% range, measured on a sample.
+
+If any review read fails, both figures are left out and the rest is unchanged.
+
+### Targets
+
+A target is a direction, not a promise, and is always labelled as an estimate. On rising spend, the published target is that long sessions cost about 20% to over 35% less than stock Claude Code in Mnemom datasets. Its source is [Agent savings](/gateway/agent-savings). Other targets compare you with your own baseline, for example the AI-assisted sent-back share against your own rate for work with no AI mark.
+
+## How findings are chosen
+
+The brief is built from the signed report, which holds at most one row for each of five themes: **cost**, **velocity**, **rework**, **follow-up** and **time**. Each row has a severity (`high`, `medium` or `watch`), a headline, a figure marked `measured` or `estimate`, its evidence, and a recommended fix. The brief ranks these and folds them into its families.
+
+Rule table `2026-11.4` has 15 rules. In each theme, the first rule that matches picks the row.
+
+| Theme | Rule | Severity | When it matches |
+|---|---|---|---|
+| Cost | `spend_rising_fast` | high | Usage connected, at least $100 in the first four weeks, and spend at least doubled. |
+| Cost | `spend_rising` | medium | Usage connected, at least $100 in the first four weeks, and spend rose by at least 25%. |
+| Cost | `spend_level` | watch | Usage connected, and neither rule above matched. |
+| Cost | `spend_stated` | watch | No usage connected and a typed monthly figure above zero. |
+| Velocity | `ai_up_output_flat` | high | At least 20 AI-assisted and 20 total merges in both blocks. AI-assisted merges rose at least 50% while all merged work rose less than 25%. |
+| Velocity | `repos_not_ready` | medium | A repository with at least 20 merged pull requests where fewer than 80% had a check run. |
+| Velocity | `merged_work_trend` | watch | At least 20 merges in each block. |
+| Rework | `ai_reverts_more` | high | At least 20 in each group, AI-assisted work reverted more, and the two 95% ranges do not overlap. |
+| Rework | `reverts_present` | watch | At least 20 merged and at least one revert. |
+| Follow-up | `ai_sent_back_more` | high | At least 20 sampled in each group, AI-assisted work sent back more, and the two ranges do not overlap. |
+| Follow-up | `merged_without_approval` | medium | Every merge read, or at least 20 sampled, and at least 10% merged with no approving review and no check run. When there is no check-run count for those merges, at least 10% merged with no approving review. |
+| Follow-up | `no_approval_rate` | watch | The same sample, at least 10% merged with no approving review, and under 10% merged with no approving review and no check run. |
+| Follow-up | `sent_back_rate` | watch | At least 20 sampled in total. |
+| Time | `other_work_waits_longer` | medium | At least 20 in each group. Other work waits at least twice as long as AI-assisted work, and at least 4 hours longer. |
+| Time | `median_time` | watch | Shows the median time to merge for each group with at least 20. |
+
+The three comparisons, `ai_reverts_more`, `ai_sent_back_more` and `other_work_waits_longer`, match only when at least 10% of the merged pull requests read carry a mark of an AI tool. Below that, the theme falls through to the next rule. The recommended fixes point to [Mnemom Agent](/gateway/agent).
+
+## What Pulse reads and does not cover
+
+From GitHub, through the Mnemom Scan App, Pulse reads pull-request metadata: size, check results (the first 100 checks on each pull request), the merge day, revert markers, marks of AI tools, and review state on a sample. It never reads code, diffs or file names, and it does not keep who wrote or reviewed anything.
+
+From Anthropic, when you connect it, Pulse reads your usage and cost totals. It never reads prompts or outputs.
+
+The report does not cover:
+
+- **Subscription seats**, such as Claude Team or Enterprise plans. Measured spend is usage beyond seats. Seat fees are not included.
+- **Other AI providers.** Their spend is not read.
+- **AI-assisted work with no mark** of an AI tool. It is counted as other work.
+- **The quality of your code.** Pulse does not read it.
+
+## What Mnemom keeps
+
+Mnemom keeps the signed report for 90 days after the scan finishes, so you can open it again under **Reports**. The report shows when it will be deleted. (On a Mnemom host without its own report storage, the report is held on the scan's run record for 24 hours instead.)
+
+An owner or admin of the org can delete a report sooner from its menu on the **Reports** tab, or with `DELETE /v1/orgs/{org_id}/scan/runs/{run_id}`. It answers `204` and records an audit entry with the org id and scan id. The run record stays, without the report. The same call first deletes the two files described below. A scan that is still queued or running answers `409 scan_run_active` and nothing is deleted. A member gets `403 org_scan_role_required`.
+
+### Files kept beside the report
+
+Where Mnemom has switched them on, two files are kept beside the report. Each is named from your org id and the scan id only.
+
+**The GitHub run data file** holds the counts the report was built from.
+
+- **What it holds**: counts for each repository and one row for each merged pull request, with its week, size, hours to merge, check result, revert mark, AI tool names and, for a sampled pull request, the two review facts. For each repository, the day each week was read. The review sample's counts and the spend figures behind the cost row. It names your repositories, as the report does.
+- **What it never holds**: an author, reviewer, login, email address, pull request number, title, description, branch, commit, a key or any credential.
+- **How long it is kept**: as long as the report. An owner or admin can download it with `GET /v1/orgs/{org_id}/scan/runs/{run_id}/data` while the report can be opened.
+- **Copies in a later scan**: where Mnemom has switched on reuse of earlier weeks, a later scan of your org can copy weeks from this file, up to 30 days after each week was first read. Each copy is kept and deleted with the later scan's report.
+
+**The Anthropic usage file** is kept only if you pasted a temporary Admin key.
+
+- **What it holds**: the tokens and the cost in cents for each day and model, and the model names.
+- **What it never holds**: the key, a key id, a workspace, your org id, or any person.
+- **How long it is kept**: 90 days after the scan finishes. The file of a failed scan is deleted within minutes. A later scan of your org with no key can reuse it.
+
+Deleting your Mnemom account deletes both files for every scan you started, and deleting your org deletes everything stored for it.
+
+### Records of a scan
+
+Mnemom also keeps:
+
+- **A run record**: who started the scan, their role and how they signed in, the status and any failure code, the times it was created, started and finished, the GitHub numbers of the repositories (not their names), and the Anthropic ids you connected, if any. These are ids, not secrets.
+- **An audit entry when the scan starts**: who started it, the org id, the scan id and the number of repositories.
+- **An audit entry each time Mnemom issues a workload identity token** for the scan to read your Anthropic usage.
+
+None of these records holds a token, the report or its counts. To have Mnemom delete anything it holds about a scan, email [privacy@mnemom.ai](mailto:privacy@mnemom.ai).
+
+### Summary email
+
+Where Mnemom has switched summary email on, the person who ran the scan and the org's admins get a short summary with the report's headlines, its window and its as-of time. It never names a repository. When email is off, the page says that no summary email was sent.
+
+## Save the report
+
+The download button on the report saves `mnemom-pulse-report-YYYY-MM-DD.html`, dated by the report's as-of day. You can also download a report from its menu under **Reports**. It is a single page that opens in any browser, offline, and the signed report is inside it.
+
+It names your repositories. Keep it as you would any internal document. To get a fresh report, press **Run Pulse again**.
+
+## Verify the signature
+
+The saved page names the Mnemom key that signed it but does not check its own signature. To check it:
+
+The page carries the signed report in its `<script type="application/json" id="mnemom-scan-data">` block. Parse that block as JSON: it is an object with a `jws` field. The `jws` is a compact JWS signed by Mnemom with Ed25519.
+
+1. Read the JWS header. Check that `alg` is `EdDSA` and `typ` is `OrgScanReport/v1`.
+2. Fetch the signing keys from the Mnemom API host your org uses, at `/v1/.well-known/jwks.json`. For example, `https://api.mnemom.ai/v1/.well-known/jwks.json`. Find the key whose `kid` matches the header. A `kid` that is not there means the report was signed by a different Mnemom host.
+3. Verify the signature with that key.
+4. In the payload, check that `iss` is `https://mnemom.ai` and `sub` is your org id. The token also carries `iat` (when it was signed) and `exp` (by default 365 days later). Check `exp` if your policy needs it.
+5. The report is the `report` claim. Its `schema_version` is `org-scan-report/2`.
+
+The `exported_at` time in that object is outside the signature. These are the same keys and steps as for an [AAP attestation](/concepts/aap-attestation#verification).
+
+## Connect Anthropic usage without a key
+
+**Advanced** under **Connect Anthropic usage** uses workload identity federation (WIF). Mnemom issues a short-lived identity token for your org, exchanges it at Anthropic for a short-lived access token, and uses that token only to read your usage and cost totals. The access token is held in memory for one connection check or one scan, and is never stored or logged. Your Claude Console holds all the trust settings, and Mnemom holds no secret of yours. Deleting the rule withdraws access at any time.
+
+### 1. Register Mnemom as a federation issuer
+
+In Claude Console's workload identity federation settings, add an issuer with:
+
+| Setting | Value |
+|---|---|
+| Issuer URL | `https://api.mnemom.ai/org-scan` |
+| JWKS | An explicit URL: `https://api.mnemom.ai/v1/org-scan/wif/jwks.json` |
+| Audience | `https://api.anthropic.com` |
+
+### 2. Create a service account and a federation rule
+
+Create a service account, then a federation rule on the issuer from [step 1](#1-register-mnemom-as-a-federation-issuer) that:
+
+- matches the subject `mnemom:org-server:<org_id>`, with your own org id in place of `<org_id>` (an exact match, or a prefix match with a trailing `*`). The Pulse page shows this subject with your org id filled in. Because the subject names your org, an identity token minted for another org cannot satisfy your rule.
+- grants the scope **`org:admin`**, which Anthropic requires to read the usage and cost reports.
+- targets the service account you created.
+
+The identity token also carries the claim `scope = "org-scan-server"`, if you want the rule to match on it.
+
+### 3. Paste the ids on the Pulse page
+
+Under **Advanced**, paste these ids, then press **Check connection**. They are ids, not secrets.
+
+| Field | Value |
+|---|---|
+| Federation rule id | Starts with `fdrl_`. |
+| Anthropic organization id | A UUID. |
+| Service account id | Starts with `svac_`. |
+| Workspace id (optional) | Starts with `wrkspc_`. |
+
+### If the connection check fails
+
+| The page says | What to check |
+|---|---|
+| Claude Console refused the federation rule. Check the subject, the scope and the ids. | The issuer URL, the subject `mnemom:org-server:<org_id>`, the `org:admin` scope and the three ids. |
+| The connection works but cannot read usage. Check that the rule has the org:admin scope. | The rule's scope. |
+| Claude Console could not be reached. Try again in a moment. | A network problem or an Anthropic outage. Retry. |
+| Only an organization owner or admin can connect Claude Console. | Your role in the Mnemom org. |
+
+## Related
+
+- [How Mnemom Pulse estimates its figures](https://www.mnemom.ai/org-scan-method): the method page every report links to.
+- [Org admin](/guides/org-admin): the owner and admin roles that can run Pulse.
+- [Mnemom Agent](/gateway/agent): the product the recommended fixes point to.
+- [Agent savings](/gateway/agent-savings): the source of the published target.
