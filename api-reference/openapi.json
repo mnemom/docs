@@ -271,7 +271,7 @@
     },
     {
       "name": "Agent Kind",
-      "description": "An agent's declared kind (coding, information, coordination) for the Governance V3 Agents table. DARK: gated by AGENT_KIND_ENABLED, internal until promoted."
+      "description": "An agent's declared kind (coding, information, coordination) for the Governance V3 Agents table. On by default (needs migration 873; AGENT_KIND_ENABLED=false is the kill switch), internal until promoted."
     },
     {
       "name": "Org Scan Runs",
@@ -47524,7 +47524,7 @@
       "post": {
         "operationId": "relayDocusignEnvelopes",
         "summary": "Call one declared op of the docusign envelopes capability (DARK).",
-        "description": "The `envelopes` capability of the `docusign` connector, one route for its read and its write ops: the body's `op` (`envelopes_list`, `envelope_get`, `envelope_recipients`, `envelope_documents`, `combined`, `certificate`, `send`) chooses the action. The kernel's generic relay call. The body names an `op` of the capability and that op's typed `params`; the caller never sends a URL, path, method or provider body of its own. In order: the kind must be a loaded v2 connector with its registry flag on (else the unknown-route 404), off the cell it is 503 `runtime` before anything is read, the caller is resolved (401), the org is the route's (a credential for another org is refused), the org must have a binding for the kind, the action is the op's (an action for a person only is refused for an agent), one decision is made (a deny is 403 `action-not-permitted` with grant's reason in `details.reason`; a decision that could not be made, or that was not about this action, is 503 `connector-unavailable`), the params and the built URL are guarded, the admitted audit row is written (if it cannot be, nothing is called: 503), and only then is the provider token read and the provider called (no redirect followed, a byte cap on the answer). Admitted means admitted, not succeeded: after the provider answers (or fails) one best-effort outcome audit row (`applied` or `failed`, same decision id and request id) records the result. The answer is the op's projection: nothing the manifest does not list leaves. Every answer after a decision carries `X-Mnemom-Decision`. Approvals (K04): when grant answers `approval_required` (the call would be allowed once the person approves it) and the body carries no `approval_id`, the call is HELD after its params are guarded: one pending approval (the call's locator and a hash of it, never its content), a `held` audit row, and 202 `approval-required` with `details.approval_id`, `details.expires_at` (24 hours) and `details.status_url` (where the caller reads its status, gaps X4: `/v1/connectors/<kind>/approvals/<approval_id>/status`), `details.review_url` (where the person decides it: this cell's web app from its configuration, never the request's Host, plus `/dashboard/you/connections?approval=<kind>:<approval_id>`; ids only, never the call's content); nothing is sent and no token is read. The person decides it on `/v1/connectors/{kind}/approvals`. The agent then sends the SAME call again with `approval_id`: it runs only if the approval is this org's, the same caller's (subject and via) and the same call's (the kernel's own hash of kind, capability, op, given params and resource), approved and unexpired; it is spent once, right before the token is read. No v2 connector is bundled yet, so this answers the unknown-route 404 for every kind in production.",
+        "description": "The `envelopes` capability of the `docusign` connector, one route for its read and its write ops: the body's `op` (`envelopes_list`, `envelope_get`, `envelope_recipients`, `envelope_documents`, `combined`, `certificate`, `send`, `create_envelope`, `send_envelope`) chooses the action. The kernel's generic relay call. The body names an `op` of the capability and that op's typed `params`; the caller never sends a URL, path, method or provider body of its own. In order: the kind must be a loaded v2 connector with its registry flag on (else the unknown-route 404), off the cell it is 503 `runtime` before anything is read, the caller is resolved (401), the org is the route's (a credential for another org is refused), the org must have a binding for the kind, the action is the op's (an action for a person only is refused for an agent), one decision is made (a deny is 403 `action-not-permitted` with grant's reason in `details.reason`; a decision that could not be made, or that was not about this action, is 503 `connector-unavailable`), the params and the built URL are guarded, the admitted audit row is written (if it cannot be, nothing is called: 503), and only then is the provider token read and the provider called (no redirect followed, a byte cap on the answer). Admitted means admitted, not succeeded: after the provider answers (or fails) one best-effort outcome audit row (`applied` or `failed`, same decision id and request id) records the result. The answer is the op's projection: nothing the manifest does not list leaves. Every answer after a decision carries `X-Mnemom-Decision`. Approvals (K04): when grant answers `approval_required` (the call would be allowed once the person approves it) and the body carries no `approval_id`, the call is HELD after its params are guarded: one pending approval (the call's locator and a hash of it, never its content), a `held` audit row, and 202 `approval-required` with `details.approval_id`, `details.expires_at` (24 hours) and `details.status_url` (where the caller reads its status, gaps X4: `/v1/connectors/<kind>/approvals/<approval_id>/status`), `details.review_url` (where the person decides it: this cell's web app from its configuration, never the request's Host, plus `/dashboard/you/connections?approval=<kind>:<approval_id>`; ids only, never the call's content); nothing is sent and no token is read. The person decides it on `/v1/connectors/{kind}/approvals`. The agent then sends the SAME call again with `approval_id`: it runs only if the approval is this org's, the same caller's (subject and via) and the same call's (the kernel's own hash of kind, capability, op, given params and resource), approved and unexpired; it is spent once, right before the token is read. No v2 connector is bundled yet, so this answers the unknown-route 404 for every kind in production.",
         "tags": [
           "Connectors"
         ],
@@ -47890,6 +47890,177 @@
                           "signer_email",
                           "signer_name",
                           "template_id"
+                        ],
+                        "type": "object"
+                      },
+                      "approval_id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "lease": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "title": "create_envelope",
+                    "additionalProperties": false,
+                    "required": [
+                      "op",
+                      "params"
+                    ],
+                    "properties": {
+                      "op": {
+                        "type": "string",
+                        "enum": [
+                          "create_envelope"
+                        ]
+                      },
+                      "params": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "custom_field_names": {
+                            "items": {
+                              "maxLength": 100,
+                              "minLength": 1,
+                              "pattern": "^[A-Za-z0-9_ .-]{1,100}$",
+                              "type": "string"
+                            },
+                            "maxItems": 5,
+                            "minItems": 1,
+                            "type": "array"
+                          },
+                          "custom_field_values": {
+                            "items": {
+                              "maxLength": 500,
+                              "minLength": 0,
+                              "type": "string"
+                            },
+                            "maxItems": 5,
+                            "minItems": 1,
+                            "type": "array"
+                          },
+                          "email_blurb": {
+                            "maxLength": 9900,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "email_subject": {
+                            "maxLength": 100,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "recipient_emails": {
+                            "items": {
+                              "maxLength": 254,
+                              "minLength": 1,
+                              "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$",
+                              "type": "string"
+                            },
+                            "maxItems": 10,
+                            "minItems": 1,
+                            "type": "array"
+                          },
+                          "recipient_names": {
+                            "items": {
+                              "maxLength": 100,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "maxItems": 10,
+                            "minItems": 1,
+                            "type": "array"
+                          },
+                          "recipient_orders": {
+                            "items": {
+                              "maxLength": 2,
+                              "minLength": 1,
+                              "pattern": "^[1-9][0-9]?$",
+                              "type": "string"
+                            },
+                            "maxItems": 10,
+                            "minItems": 1,
+                            "type": "array"
+                          },
+                          "recipient_roles": {
+                            "items": {
+                              "maxLength": 100,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "maxItems": 10,
+                            "minItems": 1,
+                            "type": "array"
+                          },
+                          "recipient_types": {
+                            "items": {
+                              "enum": [
+                                "signer",
+                                "cc"
+                              ],
+                              "maxLength": 6,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "maxItems": 10,
+                            "minItems": 1,
+                            "type": "array"
+                          },
+                          "template_id": {
+                            "maxLength": 36,
+                            "minLength": 1,
+                            "pattern": "^[0-9a-fA-F-]{36}$",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "email_blurb",
+                          "recipient_emails",
+                          "recipient_names",
+                          "recipient_orders",
+                          "recipient_roles",
+                          "recipient_types",
+                          "template_id"
+                        ],
+                        "type": "object"
+                      },
+                      "approval_id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "lease": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "title": "send_envelope",
+                    "additionalProperties": false,
+                    "required": [
+                      "op",
+                      "params"
+                    ],
+                    "properties": {
+                      "op": {
+                        "type": "string",
+                        "enum": [
+                          "send_envelope"
+                        ]
+                      },
+                      "params": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "envelope_id": {
+                            "maxLength": 36,
+                            "minLength": 1,
+                            "pattern": "^[0-9a-fA-F-]{36}$",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "envelope_id"
                         ],
                         "type": "object"
                       },
