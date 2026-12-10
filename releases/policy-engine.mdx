@@ -1,0 +1,161 @@
+---
+title: "@mnemom/policy-engine release notes"
+description: "What changed in each release of the @mnemom/policy-engine npm package, and what to do before you upgrade."
+sidebarTitle: "policy-engine releases"
+icon: "scroll"
+---
+
+Release notes for the [`@mnemom/policy-engine`](https://www.npmjs.com/package/@mnemom/policy-engine)
+npm package, newest first. The package evaluates tool use against an alignment card. The
+[Policy Engine](/concepts/policy-engine) page explains the model.
+
+The [`@mnemom/sdk`](/quickstart/sdk-direct) lists `@mnemom/policy-engine` as a peer dependency
+for its catalog types. The SDK makes no policy decisions itself. These notes matter if your code
+calls `evaluatePolicy`, `extractPolicyFromCard` or `loadFromYAML` directly.
+
+## 0.4.1 (2026-12-03)
+
+<Warning>
+**0.4.1 is a breaking change shipped as a patch release.** A card that does not say whether
+unmapped tools are allowed now denies them, where 0.4.0 allowed them. Under semver for `0.x`
+versions this belongs in 0.5.0, but it was published as 0.4.1. So every `^0.4.0` or `~0.4.0`
+range picks it up automatically on the next install or update, including the `^0.4.0` peer
+range of `@mnemom/sdk` 1.2.0. Read the two behaviour changes below before you upgrade.
+
+**To hold back:** pin `@mnemom/policy-engine` to exactly `0.4.0` (not `^0.4.0` or `~0.4.0`).
+</Warning>
+
+0.4.1 is the first release after 0.4.0 (2026-05-18). It includes every change made to the
+package in between.
+
+### Behaviour change: a card silent on unmapped tools now denies them
+
+`extractPolicyFromCard` reads the card's unmapped-tool setting from
+`enforcement.allow_unmapped_tools` (a boolean), or from the legacy
+`enforcement.unmapped_tool_action`. When **neither field is present**, 0.4.0 resolved it to
+`allow`. 0.4.1 resolves it to `deny`. That is the default the
+[alignment card schema](/specifications/alignment-card-schema#enforcement) documents for
+`allow_unmapped_tools`: `false` when no scope sets it.
+
+On such a card, `evaluatePolicy` raises an `unmapped_denied` violation at severity `high` for
+every tool that has no capability mapping and is not granted by `bounded_actions` (see the next
+section). The verdict is `fail` where it was `pass`.
+
+Cards that set `allow_unmapped_tools` to `true` or `false`, or set `unmapped_tool_action`, are
+unaffected. `allow_unmapped_tools` counts only when it is a boolean: a card that sets it to
+anything else (for example the string `"true"`) and has no `unmapped_tool_action` also moves
+from allow to deny.
+
+**What to do:**
+
+- Say what your cards mean. To keep the 0.4.0 result, set
+  `enforcement.allow_unmapped_tools: true`. To deny unmapped tools, set it to `false` or leave it
+  out.
+- If your tests build minimal cards with no `capabilities` and no `enforcement`, expect
+  `unmapped_denied` for the tools they do not map. Add those tools to `bounded_actions`, or set
+  `allow_unmapped_tools: true` in the fixture.
+- If you cannot edit your cards yet, pin `@mnemom/policy-engine` to exactly `0.4.0`. A
+  transaction guardrail cannot turn deny back into allow.
+
+### Behaviour change: tool names in `bounded_actions` and `forbidden_actions` are honoured
+
+0.4.0 judged a tool only through the card's capability mappings, and did not read
+`autonomy.forbidden_actions` at all. 0.4.1 also matches tool names against
+`autonomy.bounded_actions` and `autonomy.forbidden_actions`, falling back to the legacy
+`autonomy_envelope.bounded_actions` and `autonomy_envelope.forbidden_actions` when the
+`autonomy` list is missing. An entry matches a tool when the
+whole entry, or the part before `:` of a `"name: description"` entry, equals the tool name,
+ignoring case. Entries are names, not glob patterns.
+
+- **A tool named in `forbidden_actions` fails.** It raises a `forbidden` violation at severity
+  `critical`, so the verdict is `fail`, even when a capability maps the tool. This also holds
+  when the tool is named in `bounded_actions` as well: the forbidden check always runs, and a
+  grant in `bounded_actions` does not cancel it.
+- **Only the tool's own name is checked against `forbidden_actions`.** A capability name there,
+  such as `code_execution`, does not forbid the tools that map to it, such as `Bash`. To forbid
+  tools by pattern, use `enforcement.forbidden_tools`.
+- **A `"name: description"` entry covers the whole tool.** `"Bash: no rm -rf"` in
+  `forbidden_actions` forbids every `Bash` call, not only `rm -rf`. The same entry in
+  `bounded_actions` grants every `Bash` call.
+- **A tool named in `bounded_actions` is granted as-is.** That includes a tool the card maps to
+  a capability whose required actions are missing from `bounded_actions`. In 0.4.0 that tool
+  raised `capability_exceeded` at severity `high`. In 0.4.1 it passes.
+- **A built-in catalog maps Claude Code's tools to capabilities**, for example `Bash` to
+  `code_execution`, `Edit` to `file_write` and `Read` to `file_read`. A tool the card does not
+  map is granted when its catalog capability is in `bounded_actions`. If not, it falls through to
+  the unmapped-tool setting above. The catalog lookup is exact and case-sensitive, unlike the list
+  match: a tool reported as `bash` has no catalog capability.
+- **Tool names from MCP servers** (`mcp__server__tool`) are matched the same way: by their full
+  name, ignoring case.
+- `unmapped_denied` and `unmapped_tool` reasons now name what to add to `bounded_actions`.
+- **Coverage rises for some cards.** `coverage` counts a `bounded_actions` entry as mapped when
+  the name it carries is a tool one of the card's capabilities lists, a built-in catalog tool,
+  or a built-in catalog capability. `coverage_pct` rises for cards with such entries. Verdicts do
+  not depend on coverage.
+- **A `bounded_actions` or `forbidden_actions` that is not an array counts as empty.** That
+  covers a string, number, boolean or object. In 0.4.0 an object, number or boolean in
+  `bounded_actions` threw and a string was read as the set of its characters. A `null` or
+  missing list still falls back to `autonomy_envelope`, as before.
+
+**What to do:** check the cards you evaluate for tool names in `forbidden_actions`, including
+`"name: description"` entries. Each such tool now fails, even where a capability mapping or a
+`bounded_actions` entry allowed it. If you relied on `capability_exceeded` for a mapped tool
+whose own name is in `bounded_actions`, that tool now passes.
+
+### `loadFromYAML` uses js-yaml 5
+
+The package's `js-yaml` dependency moves from `^4.1.1` to `^5.2.3`. `loadFromYAML` and `toYAML`
+keep their signatures, but js-yaml 5 loads YAML 1.2 with its core schema, so `loadFromYAML`
+behaves differently:
+
+| Input | 0.4.0 (js-yaml 4) | 0.4.1 (js-yaml 5) |
+|---|---|---|
+| Empty, whitespace-only or comment-only text | Returns `undefined` (empty, or spaces only on one line) or `null` (a tab, more than one line, or a comment) | Throws `YAMLException`: "expected a document, but the input is empty" |
+| A `<<: *base` merge key | Merges the anchored map's fields | Not merged: the result has a literal `"<<"` key holding the anchored map, so inherited fields are missing |
+| A `!!set`, `!!binary`, `!!omap` or `!!pairs` tag (outside the YAML 1.2 core schema) | Loads (`!!set` as a map of keys to `null`) | Throws `YAMLException` (unknown tag) |
+| An unquoted date, such as `2026-12-03` | Loads as a `Date` | Loads as the string `"2026-12-03"` |
+| An unquoted number with `_` separators (`1_000`, `1_000.5`) or a `0b` prefix (`0b101`) | Loads as a number | Loads as a string. Hex (`0x1F`) and `0o` octal still load as numbers |
+
+Anchors and aliases (`&name`, `*name`) still resolve. Policies built from cards with
+`extractPolicyFromCard` do not go through `loadFromYAML`, so they are unaffected.
+
+**What to do:** if you load policies from YAML, check for empty files, merge keys, unquoted
+dates and numbers written with `_` or `0b`. The only numeric policy field is
+`defaults.grace_period_hours`. Write merged fields out in full instead of using `<<`.
+
+### Catalog v1.2 and v1.2.1
+
+`CATALOG_V1` gains five entries: `evidence_grounded`, `audit_trail_discipline` and
+`conservative_with_irreversible` (with gateway hooks, `conservative_with_irreversible` at
+`enforce`), plus `escalation_when_unsure` and `principled_dissent` (no gateway hook). v1.2.1
+raises `audit_trail_discipline` from `observe` to `nudge`.
+
+These change verdicts only when the caller passes `composedHooksEnabled: true` to
+`evaluatePolicy` **and** the card declares those values. Then a tool that matches a hook's
+predicate without the required prior receipt raises `gateway_hook_missing_receipt`.
+
+### Content-binding flags, off by default
+
+New optional `GatewayHook.validation` flags (`resultHashBinding`, `artifactIdBinding`,
+`stakeClassBinding`, `autoRouteHighStake`), and the evaluation that reads them. Every flag is
+`false` in the bundled catalog, so nothing changes until a catalog turns one on.
+
+### Types and exports
+
+- **Compile-time break:** `UnifiedAlignmentCard.values.declared` widens from `string[]` to
+  `Array<string | ParameterizedValue>`, and `ParameterizedValue` is exported. TypeScript code
+  that treats `values.declared` as `string[]` no longer compiles. Narrow each entry with
+  `typeof entry === "string"`, or read `entry.id`.
+- New optional `autonomy_mode` and `integrity_mode` fields on `UnifiedAlignmentCard`.
+- New exports: `actionEntryName`, `actionListIncludes`, `boundedGrantForTool`,
+  `BUILTIN_TOOL_CAPABILITIES`, `BUILTIN_CAPABILITIES` and `builtinCapabilityForTool`.
+
+### Performance
+
+`toolMatchesPattern` and `toolMatchesAny` compile each wildcard pattern once and cache up to
+1,000 of them. Results are unchanged.
+
+## 0.4.0 (2026-05-18)
+
+The first release these notes cover. See the
+[package's version history on npm](https://www.npmjs.com/package/@mnemom/policy-engine?activeTab=versions).

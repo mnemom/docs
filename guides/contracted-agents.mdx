@@ -29,9 +29,33 @@ With the default runner (your CI), the steps are:
 
 If the runner PR is not merged yet, setup tells you to merge it before you file an issue.
 
+The runner step writes `.github/workflows/mnemom-agent-run.yml`, so your GitHub CLI login needs the `workflow` scope. A plain `gh auth login` does not include it, and GitHub then answers the write with `404 Not Found`. Add the scope once before you run setup:
+
+```bash
+gh auth refresh -h github.com -s workflow
+```
+
+If `GH_TOKEN` or `GITHUB_TOKEN` is set, `gh auth refresh` cannot change it: give that token permission to write workflow files (fine-grained token: **Workflows** read and write; classic token: the `workflow` scope).
+
+### Set up without a browser
+
+Setup can run on a machine with no browser or terminal, such as CI or a server:
+
+- **Sign in with an API key.** Set `MNEMOM_API_KEY`. Setup uses the key's own org. An org you selected earlier on this machine still wins.
+- **Name the agent.** Set `MNEMOM_AGENT` to an agent your org already has. The agent step needs it, because an API key has no login email to name the agent from.
+- **Prove you administer the repo.** Where setup would ask you to approve through GitHub in your browser, it uses `MNEMOM_GITHUB_TOKEN`, else `GH_TOKEN`, instead. Use a GitHub token of a repo admin. Setup never uses `GITHUB_TOKEN`: inside GitHub Actions that is the workflow's own token, which cannot show that a person administers the repo. The token is used for that one check and is not stored.
+
+In a terminal with neither token set, setup asks you to approve in your browser, as before.
+
 ## Start a job from an issue
 
-Label an issue `mnemom` to start. Without the label, opening or editing an issue does nothing. Mnemom checks the request, seals it as a contract and starts a job. If the request is not clear enough, Mnemom sends it back with a comment, and you edit the issue to answer.
+Label an issue `mnemom` to start. Without the label, opening or editing an issue does nothing. If the repo has no `mnemom` label yet, create it once:
+
+```bash
+gh label create mnemom --repo <owner/repo> --description "Work for the contracted Mnemom agent"
+```
+
+Mnemom checks the request, seals it as a contract and starts a job. If the request is not clear enough, Mnemom sends it back with a comment, and you edit the issue to answer.
 
 The job opens a PR against the default branch and keeps working on it as you review. The PR gets a **Mnemom record** check that shows the sealed contract.
 
@@ -70,6 +94,25 @@ MNEMOM_EXECUTOR_KEY=<key> mnemom agent run --watch
 - `mnemom agent sessions` and `mnemom agent show` say why a waiting server job waits: no runner is enrolled for the repo, or no runner has claimed the job yet. A `fix:` line gives the command to run. With `--json`, the reason is in `waiting_reason`.
 - The job's transcript stays on your machine. The two newest are kept.
 - A re-run of setup without `--runner` keeps the repo on the server runner. To move it back to CI, pass `--runner ci`.
+
+### Revoke a server runner
+
+If a runner machine is lost or its key leaks, revoke it from any machine signed in as the person who enrolled it:
+
+```bash
+mnemom agent runner list                      # the runners you enrolled, with their grant; this machine's is marked
+mnemom agent runner revoke <executor-id>      # the id from the list, or its first 8 or more characters
+mnemom agent runner revoke --this-machine     # this machine's own runner
+```
+
+- The runner's key stops working at once, so it claims no more jobs.
+- Locked durable sessions the runner held are parked. The command says how many.
+- Only the person who enrolled a runner can revoke it. Anyone else gets the same answer as for an unknown id.
+- Revoking a runner that is already revoked changes nothing.
+- If the command reports a server or network error, the runner may still be live. Run it again.
+- To enroll the same machine again: `mnemom agent runner enroll --force`.
+
+Both commands take `--json`.
 
 ### Mnemom-hosted (experimental)
 

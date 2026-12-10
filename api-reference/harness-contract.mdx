@@ -1,0 +1,133 @@
+---
+title: "Harness Contract (Preview)"
+description: "Request headers a client sends so the gateway knows what a request is for: its class, thread, working directory and tools. Preview, off by default."
+sidebarTitle: "Harness Contract"
+icon: "plug"
+---
+
+<Warning>
+**Preview, off by default.** The gateway reads these headers only on cells where
+`GATEWAY_HARNESS_CONTRACT` is on, and it is off by default. Sending them is
+harmless: they are accepted, never forwarded to the model provider, and change
+nothing until a capability starts reading them. The names and grammar may change
+before general availability.
+</Warning>
+
+The gateway does not guess what kind of client you are. It reads what your client
+declares. This page lists the request headers a client can send to describe each
+request, on any wire format (Anthropic Messages, OpenAI Chat, OpenAI Responses and
+Gemini), and what the gateway does when they are missing or wrong.
+
+## The rule
+
+- A header you send wins.
+- With no header, the gateway reads only the ids your client already sends natively. Today that is Claude Code's own headers on the Anthropic route and nothing else.
+- With neither, the request is a **main turn**: an ordinary turn on the main thread, with no working directory and no tool map. Leaving every header out is always safe.
+- The gateway never reads your user-agent or your prompt text to work out what a request is.
+
+## Headers
+
+| Header | Value | Limit |
+|---|---|---|
+| `X-Mnemom-Request-Class` | `main`, `subagent`, `side_query`, `compaction` or `background` | 32 characters |
+| `X-Mnemom-Thread-Id` | A name for the thread: letters, digits, `.`, `_`, `:`, `-` | 64 characters |
+| `X-Mnemom-Parent-Thread-Id` | The thread that started this one. Read only together with a thread id | 64 characters |
+| `X-Mnemom-Workdir` | The agent's working directory: an absolute path, percent-encoded | 2,048 characters encoded, 1,024 bytes decoded |
+| `X-Mnemom-Tool-Map` | Which of your tools write, run commands, read, fetch or delegate | 4,096 characters, 128 tool names |
+
+Header names are case-insensitive. Send each header once.
+
+### Request class
+
+What the request is for.
+
+| Value | Send it on |
+|---|---|
+| `main` | The agent's own turn (the default) |
+| `subagent` | A turn run by a helper or sub-agent the main agent started |
+| `side_query` | A short helper call that is not part of the task, such as a title or a suggestion |
+| `compaction` | The call that summarises the conversation so far |
+| `background` | A scheduled or unattended turn |
+
+A thread id with no class is a named thread of main turns. A `subagent` with no thread id is an anonymous sub-agent; the gateway does not treat it as the main thread.
+
+### Thread id
+
+Give each concurrent thread of work its own id, for example one per sub-agent, and
+set `X-Mnemom-Parent-Thread-Id` on a sub-agent to the id of the thread that
+started it. Keep the id stable for the life of the thread. It names a thread; it is
+not a conversation id, which stays `X-Mnemom-Conversation-Id`.
+
+`X-Mnemom-Thread` (used by [implicit goal mode](/gateway/implicit-goal-mode)) still
+works and names the same thread. When you send both, `X-Mnemom-Thread-Id` wins.
+
+### Working directory
+
+```http
+X-Mnemom-Workdir: /home/dev/my%20project
+```
+
+The path must be absolute (`/home/...`, or a Windows drive such as `C:\Users\...`),
+percent-encoded per RFC 3986 and decoded exactly once, so a literal `%` is `%25`.
+The gateway rejects relative paths, a bare root (`/`), paths with `.`, `..` or empty
+segments, and control characters. A trailing slash is dropped.
+
+### Tool map
+
+```http
+X-Mnemom-Tool-Map: write=Edit,Write;exec=Bash;read=Read,Grep;fetch=WebFetch;delegate=Task
+```
+
+One `role=name,name` group per role, separated by `;`. The roles are:
+
+| Role | The tool |
+|---|---|
+| `write` | Creates or changes files |
+| `exec` | Runs a command or code |
+| `read` | Reads files or searches them |
+| `fetch` | Fetches a URL or searches the web |
+| `delegate` | Starts another agent |
+
+Use your tools' exact names; they are case-sensitive. A tool may appear under more
+than one role. A tool you leave out is **unclassified**, and the gateway treats it as
+unknown, never as read-only.
+
+## When a header is wrong
+
+A header that is present but unusable (an unknown class, a thread id with a space,
+a relative path, a malformed tool map, a value over its limit) is ignored for that
+field, and the field takes its default: a main turn, no thread, no working
+directory, an empty tool map. The gateway does not fall back to guessing from your
+client for that field, and it never rejects the request because of these headers.
+A bad header never partly applies: a tool map with one bad entry is dropped whole.
+
+Each header is judged on its own. A bad `X-Mnemom-Workdir` does not affect a good
+`X-Mnemom-Thread-Id`.
+
+## What the gateway does with them
+
+These headers describe your own request. They never grant anything: they do not
+change which policy applies, raise a limit, or turn off a check. The gateway removes
+them before the request goes to the model provider, so the provider never sees them.
+
+## Claude Code
+
+Claude Code sends its own headers and the gateway maps them onto the same fields, so
+Claude Code needs none of the headers above. If you send both, yours win for the
+fields you send.
+
+| Claude Code sends | The gateway reads it as |
+|---|---|
+| `X-Claude-Code-Request-Class` | The request class (`workflow` is `background`, `auxiliary` is `side_query`) |
+| `X-Claude-Code-Agent-Id` and `X-Claude-Code-Parent-Agent-Id` | The thread and its parent |
+| Its environment block | The working directory |
+| Its built-in tool names (`Edit`, `Write`, `Bash`, `Read`, `Grep`, `WebFetch`, `Task` and others) | The tool map |
+
+Claude Code on the Anthropic route is the only client read this way. Any other
+client, including an Anthropic SDK client, declares itself with the headers above.
+
+## Related
+
+- [Response headers](/api-reference/headers), including [inbound stripping](/api-reference/headers#inbound-stripping)
+- [Implicit goal mode](/gateway/implicit-goal-mode)
+- [Context fold](/gateway/context-fold)

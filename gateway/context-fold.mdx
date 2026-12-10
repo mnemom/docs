@@ -1,13 +1,14 @@
 ---
 title: "Context Fold for Every Agent"
-description: "How the gateway folds long Anthropic conversations for every governed agent without an x-mnemom-conversation-id header, how the owner opts out on the alignment card, and what changes for the agent."
+description: "How the gateway folds long conversations for every governed agent without an x-mnemom-conversation-id header, how the owner opts out on the alignment card, and what changes for the agent."
 sidebarTitle: "Context Fold"
 icon: "compress"
 ---
 
 The gateway's context fold replaces the older turns of a long conversation with a
 gateway-written digest, so the session keeps fitting the model's context window.
-The fold applies to every governed agent on the Anthropic route. Your client does
+The fold applies to every governed agent on the Anthropic route, and, where a deployment turns them on, to
+OpenAI and Gemini requests (see [OpenAI and Gemini](#openai-and-gemini)). Your client does
 not need to send an `x-mnemom-conversation-id` header, and the agent does not need
 to be launched with `mnemom agent`.
 
@@ -28,15 +29,15 @@ only signals that are already in the request, in this order:
    `x-claude-code-session-id` header or inside `metadata.user_id` of the request body. The gateway
    uses it as the conversation.
 
-The gateway does not match conversations by their message content for these agents: two end users
+The gateway does not match conversations by their message content for these agents. Two end users
 of one agent can send the same opening messages, and matching on content could join them into one
 conversation.
 
 A request with no header and no session id is not folded. It is forwarded unchanged.
 
-The response tells you which signal the gateway used: the `X-Mnemom-Lineage-Source` header carries
-the source name (`header`, `sdk_session` and so on), never the value itself, and is absent when no
-conversation was identified. See [Response Headers](/api-reference/headers#the-canonical-set).
+The response tells you which signal the gateway used. The `X-Mnemom-Lineage-Source` header carries
+the source name (`header`, `sdk_session` and so on), never the value itself. The header is absent
+when no conversation was identified. See [Response Headers](/api-reference/headers#the-canonical-set).
 
 Compaction and auxiliary requests are never folded this way. These are the requests Claude Code
 marks with `x-claude-code-request-class`, compaction prompts and side queries. The fold does not
@@ -89,13 +90,49 @@ per agent.
 - Tool results and earlier work can drop out of the digest, so restate anything the agent needs that
   is not in recent turns.
 
+
+## OpenAI and Gemini
+
+The gateway has native context folds for three more request formats: OpenAI Chat Completions, OpenAI
+Responses and Gemini `generateContent` / `streamGenerateContent`. Each is controlled per deployment
+by its own flag, on top of the header-less lineage switch (`GATEWAY_LINEAGE_ALL_AGENTS`) and the
+agent's [`context_fold` opt-out](#on-by-default-with-an-owner-opt-out). A cell where a flag is off forwards that
+format unchanged.
+
+| Format | What is folded |
+| --- | --- |
+| OpenAI Chat Completions | The full `messages[]` list. |
+| OpenAI Responses | The full unchained `input[]` list (with `instructions`). Requests that use the server-held `conversation` parameter or `background: true` are not folded. |
+| Gemini | `contents[]`, in a reduced profile: the size-triggered fold, the ceiling elision and the digest. The Anthropic-only stages do not run. A request with `cachedContent` set is not folded. |
+
+The fold needs to know which requests belong to one conversation. For these formats the gateway reads
+what the client sends, in this order, and the `x-mnemom-conversation-id` header always wins:
+
+| Format | Lineage sources, in order |
+| --- | --- |
+| OpenAI Chat Completions | `x-mnemom-conversation-id`, then `prompt_cache_key`, `safety_identifier`, `user` (the first one present), then the content chain. |
+| OpenAI Responses | `x-mnemom-conversation-id`, then `previous_response_id` (needs Responses state enabled for the agent), then `prompt_cache_key`, `safety_identifier`, `user`, then the content chain over a full unchained `input[]`. |
+| Gemini | `x-mnemom-conversation-id`, then the content chain. Gemini has no session id field, and the OpenAI fields are not read. |
+
+The content chain is how a client that sends no id at all, such as a stock OpenAI or Google SDK, is
+still folded. The gateway links a request to the earlier requests whose messages it extends, byte for
+byte. The first request of a header-less conversation opens a new chain and is not folded. The fold
+starts on turn 2, once the client resends the conversation and it extends the chain. A body that does
+not continue an earlier chain is forwarded whole, apart from the model's context-window guard. A
+fold is also size-triggered, so a short conversation is never folded. If anything about the body or
+the state store is unusable, the request is forwarded as sent.
+
 ## Limits
 
-- **Anthropic route only.** The fold applies to `/v1/messages` on the Anthropic route. OpenAI and
-  Gemini requests are not folded.
+- **Formats.** The fold runs on `/v1/messages` on the Anthropic route. The gateway also has native
+  folds for OpenAI Chat Completions, OpenAI Responses and Gemini `generateContent`, covered under
+  [OpenAI and Gemini](#openai-and-gemini). They are controlled per deployment, so check whether
+  your cell has them on.
 - **Fold only.** Identifying a conversation without a header does not turn on the other
   conversation-level features. Implicit goal mode and sealed contracts still need the conversation
   header or a `mnemom agent` session. See [Implicit goal mode](/gateway/implicit-goal-mode).
 - **Large requests.** A request body over 32 MiB, or a transcript over 10,000 messages, is forwarded unchanged.
+  The response says so in `x-mnemom-context`: `skipped=body_too_large;bytes=<n>`, or
+  `skipped=too_many_items;bytes=<n>;items=<n>`.
 - **Billing.** The model calls the fold makes are billed as `gateway.context.fold` when fold billing is enabled. See
   [Pricing](/pricing/overview).

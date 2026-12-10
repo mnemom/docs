@@ -78,8 +78,8 @@ Your prompts and responses pass through unchanged. Your API key passes through t
     And against Gemini, the `/gemini` path with the `x-goog-api-key` header:
 
     ```bash
-    # Instead of https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent
-    curl -i https://gateway.mnemom.ai/gemini/v1beta/models/gemini-2.5-flash:generateContent \
+    # Instead of https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent
+    curl -i https://gateway.mnemom.ai/gemini/v1beta/models/gemini-3.5-flash-lite:generateContent \
       -H "x-goog-api-key: $GEMINI_API_KEY" \
       -H "x-mnemom-agent: my-agent" \
       -H "content-type: application/json" \
@@ -118,7 +118,7 @@ Your prompts and responses pass through unchanged. Your API key passes through t
     | `X-Mnemom-Deferred` | On a long non-streaming response the gateway committed early | See the note below. |
 
     <Note>
-    A non-streaming request to `/anthropic/v1/messages`, `/openai/v1/chat/completions` or `/openai/v1/responses` that is still running after about 75 seconds is committed early: the gateway sends a `200` whose body starts with newline keepalive bytes, then the final JSON (leading whitespace is valid JSON, so JSON clients parse it unchanged). On such a response `X-AIP-Verdict` is `pending`, `X-Mnemom-Verdict` and `X-Policy-Verdict` are **absent** (never read their absence as a pass), and `X-Mnemom-Deferred` names what the early headers could not carry. An error after the commit closes the connection mid-body — a transport error your SDK can retry — rather than an error body inside the `200`.
+    A non-streaming request to `/anthropic/v1/messages`, `/openai/v1/chat/completions`, `/openai/v1/responses` or a Gemini `…/models/<model>:generateContent` path (without `alt=sse`) that is still running after about 75 seconds is committed early: the gateway sends a `200` whose body starts with newline keepalive bytes, then the final JSON (leading whitespace is valid JSON, so JSON clients parse it unchanged). On such a response `X-AIP-Verdict` is `pending`, `X-Mnemom-Verdict` and `X-Policy-Verdict` are **absent** (never read their absence as a pass), and `X-Mnemom-Deferred` names what the early headers could not carry. An error after the commit closes the connection mid-body — a transport error your SDK can retry — rather than an error body inside the `200`.
     </Note>
 
     Quick parse:
@@ -197,7 +197,7 @@ Your prompts and responses pass through unchanged. Your API key passes through t
     ```
 
     <Note>
-    `mnemom integrity` is a deprecated alias for this same command — `mnemom activity` is the current name. Despite the name, this surfaces AAP trace verification, not the AIP per-turn [integrity checkpoints](/concepts/integrity-checkpoints); AIP checkpoint data is not yet exposed through the CLI.
+    `mnemom activity` surfaces AAP trace verification, not the AIP per-turn [integrity checkpoints](/concepts/integrity-checkpoints); AIP checkpoint data is not yet exposed through the CLI.
     </Note>
   </Step>
 
@@ -260,8 +260,8 @@ You can also create agents programmatically via the [Agent CRUD API](/api-refere
 | Provider | Models | Thinking / AIP Support | Auth Header |
 |----------|--------|----------------------|-------------|
 | Anthropic | Claude Fable 5.2, Claude Fable 5.1, Claude Fable 5, Claude Opus 5.5, Claude Opus 5, Claude Sonnet 5.5, Claude Sonnet 5, Claude Opus 4.8, Claude Opus 4.7, Claude Sonnet 4.6, Claude Haiku 4.5, Claude Haiku 5.5 | Full (thinking blocks analyzed directly) | `x-api-key` |
-| OpenAI | GPT-6.2 Astra, GPT-6.2 Sol, GPT-6.1 Sol, GPT-6 Astra, GPT-6 Sol, GPT-6 Luna, GPT-5.6 Sol, GPT-5.6 Terra, GPT-5.6 Luna, GPT-5.5 | Not available through the gateway today | `Authorization: Bearer` |
-| Gemini | Gemini 4 Argon, Gemini 3.8 Flash, Gemini 3.5 Flash-Lite, Gemini 2.5 Pro, Gemini 2.5 Flash | Full (thought parts analyzed directly) | `x-goog-api-key` |
+| OpenAI | GPT-6.2 Astra, GPT-6.2 Sol, GPT-6.1 Sol, GPT-6.1 Terra, GPT-6 Astra, GPT-6 Sol, GPT-6 Luna, GPT-5.6 Sol, GPT-5.6 Terra, GPT-5.6 Luna, GPT-5.5 | Not available through the gateway today | `Authorization: Bearer` |
+| Gemini | Gemini 4 Argon, Gemini 4 Carbon, Gemini 4 Hydrogen, Gemini 4 Neon, Gemini 3.8 Flash, Gemini 3.6 Flash, Gemini 3.5 Flash-Lite | Full (thought parts analyzed directly) | `x-goog-api-key` |
 {/* <!-- model-coverage:supported:end --> */}
 
 Anthropic and OpenAI models hosted on Microsoft Foundry are served through the same two doors with your own Foundry credential. See [Microsoft Foundry](/gateway/microsoft-foundry) for the list of models supported through Foundry.
@@ -271,9 +271,9 @@ Anthropic and OpenAI models hosted on Microsoft Foundry are served through the s
 | Provider / Model | AIP Support | Method |
 |-----------------|-------------|--------|
 | Anthropic reasoning models (Opus, Sonnet, Fable) | Full | Thinking blocks analyzed directly |
-| Gemini 2.5/3 with thinking | Full | Thought parts analyzed directly |
+| Supported Gemini models with thinking | Full | Thought parts analyzed directly |
 | Non-reasoning models | Tracing only | Synthetic `clear` verdict, no analysis-LLM call |
-| OpenAI (all models, including the o-series) | Not available | The gateway's `/openai` door proxies Chat Completions, which never returns reasoning content — see [Provider Support](/concepts/provider-support#2-openai--no-thinking-trace-inspection-through-the-gateway-today) for the full disclosure |
+| OpenAI (all models, including the o-series) | Not available | The gateway's `/openai` door proxies Chat Completions, which never returns reasoning content — see [Provider Support](/concepts/provider-support#2-openai-—-no-thinking-trace-inspection-through-the-gateway-today) for the full disclosure |
 
 <Note>
 **Thinking elements in proxied responses.** Safe House / AIP enables extended thinking to analyze the agent's reasoning per turn. Proxied responses therefore include a `thinking` content element in the `content` array alongside the standard `text` block. Clients that assume text-only content arrays should be updated to handle or ignore `thinking` blocks. Thinking output tokens are billed as standard output tokens — this behavior is intentional and cannot be disabled.

@@ -5,7 +5,7 @@ sidebarTitle: "Device Auth Flow"
 icon: "terminal"
 ---
 
-Headless agents — CI runners, containerised workers, server-side pipelines — cannot open a browser to complete the authorization-code + PKCE flow. The **OAuth 2.0 device-authorization grant** ([RFC 8628](https://www.rfc-editor.org/rfc/rfc8628)) is the correct mechanism for these callers: the agent requests a short `user_code`, the human operator approves it in a browser, and the agent polls the token endpoint until it receives an access token. This is exactly what `mnemom login --no-browser` runs under the hood for a headless CLI session — see [CLI Reference](/gateway/cli#authentication). For a full comparison of all supported authentication methods, see [Authentication](/guides/authentication).
+Headless agents — CI runners, containerised workers, server-side pipelines — cannot open a browser to complete the authorization-code + PKCE flow. The **OAuth 2.0 device-authorization grant** ([RFC 8628](https://www.rfc-editor.org/rfc/rfc8628)) is the correct mechanism for these callers. The agent requests a short `user_code`, the human operator approves it in a browser, and the agent polls the token endpoint until it receives an access token. This is exactly what `mnemom login --no-browser` runs under the hood for a headless CLI session — see [CLI Reference](/gateway/cli#authentication). For a full comparison of all supported authentication methods, see [Authentication](/guides/authentication).
 
 ## Flow overview
 
@@ -176,6 +176,36 @@ Authorization: Bearer <access_token>
 
 The refresh token can be exchanged for a new access token via the standard `refresh_token` grant at `POST /v1/oauth/token` before the access token expires.
 
+### What each scope allows
+
+An access token can do only what its scopes allow. Request the scopes your agent needs.
+
+| Scope | Allows |
+|---|---|
+| `mcp:read` | Reads: `GET` requests, plus the few `POST` requests that only check or preview something and change nothing |
+| `mcp:write` | Reads and writes: every request a `mcp:read` token can make, plus the requests that create, change or delete |
+
+A token without the scope a request needs gets HTTP 403 with code `scope-missing`. The error's `details` name the scope it needed (`scope`) and the scopes the token holds (`granted_scopes`). To fix it, run the device flow again and request the missing scope.
+
+```json
+{
+  "error": {
+    "code": "scope-missing",
+    "message": "This token can't do that: it does not hold the api:write scope.",
+    "details": {
+      "who": "you",
+      "next": "sign in again and request the mcp:write scope",
+      "scope": "api:write",
+      "granted_scopes": ["mcp:read"]
+    }
+  }
+}
+```
+
+`details.scope` names the internal capability (`api:read` for `mcp:read`, `api:write` for `mcp:write`). `details.next` names the scope to request.
+
+These limits apply only to OAuth access tokens (`mcp_at_…`). API keys and dashboard sign-in sessions keep their own permissions. `mnemom login` requests both scopes, so the CLI is not affected.
+
 ---
 
 ## TTLs at a glance
@@ -195,7 +225,7 @@ If you do not yet have a `client_id`, register your OAuth client with `POST /v1/
 </Note>
 
 <Warning>
-A self-registered device-only client (one registered with no `redirect_uris`) completes the flow, but the access token it receives carries no capability until Mnemom vets its `client_id`: the token response's `scope` comes back empty, API calls with it are refused as unauthenticated, and the consent screen tells the approving user so. `mnemom login --no-browser` uses Mnemom's own vetted client and is not affected. To use your own device-flow client, contact [support](mailto:support@mnemom.ai) to have its `client_id` reviewed.
+A self-registered device-only client (one registered with no `redirect_uris`) completes the flow, but the access token it receives carries no capability until Mnemom vets its `client_id`. The token response's `scope` comes back empty, API calls with it are refused as unauthenticated, and the consent screen tells the approving user so. `mnemom login --no-browser` uses Mnemom's own vetted client and is not affected. To use your own device-flow client, contact [support](mailto:support@mnemom.ai) to have its `client_id` reviewed.
 </Warning>
 
 ---

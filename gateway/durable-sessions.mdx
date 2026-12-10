@@ -1,6 +1,6 @@
 ---
 title: "Durable sessions (experimental)"
-description: "Lock a named Mnemom agent session so a host daemon on your Mac keeps it running and brings it back after a crash or reboot, then steer it with send, questions, pause, resume, done, kill and amend."
+description: "Lock a named Mnemom agent session so a host daemon on your machine (macOS, Linux or Windows) keeps it running and brings it back after a crash or reboot, then steer it with send, questions, pause, resume, done, kill and amend."
 sidebarTitle: "Durable sessions"
 icon: "infinity"
 ---
@@ -14,7 +14,7 @@ A durable session is a named [Mnemom agent](/gateway/agent) session that you **l
 Durable sessions need two things:
 
 - **An invitation.** Mnemom durable agent and Mnemom contracted agents come with the Durable agent invite tier, enabled per Mnemom org by invitation. Accept your invitation with `mnemom agent --invite <token>`. If you have none, ask your Mnemom contact, or ask for access at [mnemom.ai/waitlist](https://www.mnemom.ai/waitlist?interest=durable-agent).
-- **macOS.** The host daemon runs on macOS only. On any other platform `mnemom agent host install` fails with `the host daemon runs on macOS only`.
+- **macOS, Linux or Windows.** The host daemon runs on all three (CLI 0.18.16 or later). On any other platform `mnemom agent host install` fails with `the host daemon runs on macOS, Linux and Windows only`.
 
 ## Set up
 
@@ -117,8 +117,9 @@ mnemom agent host uninstall   # unload the daemon; sessions keep running and the
 mnemom agent host enroll      # enroll only; --scope org makes the machine a runner for your org
 ```
 
-- The daemon is a user LaunchAgent (`~/Library/LaunchAgents/ai.mnemom.agent-host.default.plist`). launchd restarts it if it exits.
-- It runs your locked sessions in its own tmux server and never touches your other tmux sessions.
+- What starts the daemon and restarts it if it exits depends on the platform. On macOS it is a user LaunchAgent (`~/Library/LaunchAgents/ai.mnemom.agent-host.default.plist`). On Linux it is a systemd user service (in `~/.config/systemd/user`). On Windows it is a Task Scheduler task in your own account, started when you log on.
+- Inside WSL the default is the Linux one, the systemd user service. WSL stops an idle distro, and that service with it, so `mnemom agent host install --windows-task` adds a Windows scheduled task instead. It starts the distro and the daemon when you log on to Windows and keeps them running. `host status` and `host uninstall` then use that task.
+- On macOS and Linux it runs your locked sessions in its own tmux server and never touches your other tmux sessions. On Windows each session runs in the Windows pseudo console (ConPTY), with no tmux or WSL to install.
 - It needs `claude` on your `PATH`, or `MNEMOM_AGENT_CLI` set to its absolute path.
 - It checks for work every 10 seconds and starts up to 4 sessions at once.
 - A session that fails to start 3 times in a row is suspended; `mnemom agent resume <name>` clears it.

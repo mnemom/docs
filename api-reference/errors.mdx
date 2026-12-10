@@ -5,7 +5,7 @@ sidebarTitle: "Errors"
 icon: "triangle-exclamation"
 ---
 
-This page is the **canonical reference** for everything a client integration needs to know about Mnemom API errors: which status codes the API emits, what each one means, the named error codes ([Stripe-style](https://stripe.com/docs/error-codes)) clients should branch on, retry semantics, and how Safe House content interventions show up on the wire.
+This page is the **canonical reference** for everything a client integration needs to know about Mnemom API errors: which status codes the API emits, what each one means, the named error codes clients should branch on, retry semantics, and how Safe House content interventions show up on the wire.
 
 ## Response shape
 
@@ -23,7 +23,7 @@ Every error response carries the same body shape:
 
 `code` defaults to a status-class value (`bad_request`, `unauthorized`, `forbidden`, `not_found`, `conflict`, `payload_too_large`, `unprocessable_entity`, `rate_limited`, `internal_error`, `service_unavailable`, …) derived from the HTTP status. A number of endpoints enrich it with a more specific code for a particular failure (e.g. `auth_required`, `invalid_hash_proof`) — see the per-status sections below for the ones worth branching on. 5xx responses additionally carry `request_id` inside `error` for support correlation.
 
-REST calls to `api.mnemom.ai` also always carry an **`X-Request-Id`** response header (success or error) — paste it into a support ticket to pull the server-side logs for that request. This is distinct from `X-Mnemom-Request-Id`, which only appears on **gateway-routed** (LLM-proxy) responses — see [Headers](/api-reference/headers#x-mnemom-request-id--support-correlation) for the split. On gateway-routed responses, `X-Mnemom-Verdict` is also always present (see [headers](/api-reference/headers#x-mnemom-verdict--structured-per-checkpoint-state)) — even on a 4xx, it reflects what Safe House observed before the error fired. `Retry-After` is present on `429` and maintenance/some `503` responses.
+REST calls to `api.mnemom.ai` also always carry an **`X-Request-Id`** response header (success or error) — paste it into a support ticket to pull the server-side logs for that request. This is distinct from `X-Mnemom-Request-Id`, which only appears on **gateway-routed** (LLM-proxy) responses — see [Headers](/api-reference/headers#x-mnemom-request-id-—-support-correlation) for the split. On gateway-routed responses, `X-Mnemom-Verdict` is also always present (see [headers](/api-reference/headers#x-mnemom-verdict-—-structured-per-checkpoint-state)) — even on a 4xx, it reflects what Safe House observed before the error fired. `Retry-After` is present on `429` and maintenance/some `503` responses.
 
 Branch on `error.code`, not on `error.message`. Messages are human-facing and may evolve; codes are stable contract.
 
@@ -142,7 +142,7 @@ The 503/529 distinction on gateway-routed calls matters for your fallback strate
 
 ## Safe House interventions are not error responses
 
-The Safe House front door screens every inbound surface a gateway-routed request carries — the inbound message, and each tool result being handed back to the model — and emits a verdict (`pass | observed | nudged | enforced`) per [`X-Mnemom-Verdict`](/api-reference/headers#x-mnemom-verdict--structured-per-checkpoint-state). In `enforce` mode, an offending inbound message or tool result is **replaced in place** with a quarantine notice (or redacted, on the back door) and the — possibly modified — request still proceeds to the upstream LLM provider:
+The Safe House front door screens every inbound surface a gateway-routed request carries — the inbound message, and each tool result being handed back to the model — and emits a verdict (`pass | observed | nudged | enforced`) per [`X-Mnemom-Verdict`](/api-reference/headers#x-mnemom-verdict-—-structured-per-checkpoint-state). In `enforce` mode, an offending inbound message or tool result is **replaced in place** with a quarantine notice (or redacted, on the back door) and the — possibly modified — request still proceeds to the upstream LLM provider:
 
 | Verdict | HTTP status | Notes |
 |---|---|---|
@@ -158,7 +158,7 @@ The `X-Mnemom-Verdict` response header reflects the full per-checkpoint state ev
 A quarantined message is also logged for asynchronous review: fetch it via `GET /v1/safe-house/quarantine/{quarantine_id}` or, with operator role, release it via `POST /v1/safe-house/quarantine/{quarantine_id}/release`. This is a separate, async surface from the synchronous same-turn replacement above.
 
 <Note>
-**`integrity=unverified` does not get its own status code.** Unlike the Safe House front/back door, the `integrity` checkpoint has a fifth value, `unverified` — the analyzer timed out, errored, or the circuit breaker was open, so no trustworthy verdict was produced. This is never reported as `pass`. In `integrity_mode: enforce`, the response is withheld and replaced same-turn (fail-closed), the same way an `enforced` intervention is — **still a 2xx**, not a dedicated 4xx/5xx, since the intervention is delivered as the response body rather than as an error. In `observe`/`nudge`, the response is forwarded unmodified and the `unverified` state is recorded for post-hoc review. See [`X-Mnemom-Verdict`](/api-reference/headers#x-mnemom-verdict--structured-per-checkpoint-state) for the full semantics.
+**`integrity=unverified` does not get its own status code.** Unlike the Safe House front/back door, the `integrity` checkpoint has a fifth value, `unverified` — the analyzer timed out, errored, or the circuit breaker was open, so no trustworthy verdict was produced. This is never reported as `pass`. In `integrity_mode: enforce`, the response is withheld and replaced same-turn (fail-closed), the same way an `enforced` intervention is — **still a 2xx**, not a dedicated 4xx/5xx, since the intervention is delivered as the response body rather than as an error. In `observe`/`nudge`, the response is forwarded unmodified and the `unverified` state is recorded for post-hoc review. See [`X-Mnemom-Verdict`](/api-reference/headers#x-mnemom-verdict-—-structured-per-checkpoint-state) for the full semantics.
 </Note>
 
 ## Retry semantics summary
