@@ -45,6 +45,8 @@
  *      but not (c): a translation may lag its English source, and
  *      check-i18n-lag.mjs tracks that. A retired model must still leave every
  *      translated list.
+ *   5b. Route lists. gateway/router-cross-dialect.mdx (SUBSET_PAGE_FILES) lists
+ *      the models one route accepts. It gets the same rules as a translation.
  *   6. Snapshot drift. When the live registry loads, the committed snapshot is
  *      compared with it (ids, row order, name, provider, supported, lifecycle).
  *      Drift FAILS, except on a pull request (GITHUB_EVENT_NAME=pull_request),
@@ -83,6 +85,13 @@ const PAGE_FILES = ["quickstart/gateway.mdx", "concepts/provider-support.mdx"];
 // `<locale>/<page>`, is checked for retired and unknown claims (the same
 // locales check-i18n-lag.mjs tracks).
 const LOCALES = ["fr", "es"];
+
+// Pages that list a SUBSET of the supported models (one route's allowlist, not
+// the whole promise). Their sentinel region gets the sentinel, unknown-claim and
+// retired-claim rules but stays out of the cross-page agreement, the same
+// treatment as a translation. Follow-up to docs#794: the /router OpenAI list
+// kept gpt-5 and o3 after both retired, and no check read it.
+const SUBSET_PAGE_FILES = ["gateway/router-cross-dialect.mdx"];
 
 const scriptDir = () => dirname(fileURLToPath(import.meta.url));
 const DEFAULT_SNAPSHOT = () => join(scriptDir(), "model-registry-snapshot.json");
@@ -252,7 +261,8 @@ export function extractSupportedClaims(regionText, index) {
     // YAML list item → a single candidate token.
     const li = rawLine.match(/^\s*-\s+(\S.*?)\s*$/);
     if (li) {
-      const candidate = li[1].trim();
+      // A Markdown list writes the id as inline code (`gpt-5.6-sol`).
+      const candidate = li[1].trim().replace(/^`([^`]+)`$/, "$1");
       const id = resolveToken(candidate, index);
       if (id) claimedIds.add(id);
       else unknownClaims.add(candidate);
@@ -365,27 +375,29 @@ export function checkLifecycleRows(text, models, now = new Date()) {
 // `localizedPages` are the translated counterparts of `pages` (same shape): their
 // regions get the sentinel, unknown-claim and retired-claim rules but are left
 // out of the cross-page agreement, since a translation may lag its English
-// source (check-i18n-lag.mjs tracks that).
-export function checkModelCoverage({ pages, localizedPages = [], registry, now = new Date() }) {
+// source (check-i18n-lag.mjs tracks that). `subsetPages` (SUBSET_PAGE_FILES) get
+// the same rules for the same reason: they list part of the supported set.
+export function checkModelCoverage({ pages, localizedPages = [], subsetPages = [], registry, now = new Date() }) {
   const index = buildRegistryIndex(registry.models, now);
 
   const perPage = [
-    ...pages.map((p) => ({ ...p, localized: false })),
-    ...localizedPages.map((p) => ({ ...p, localized: true })),
-  ].map(({ file, text, localized }) => {
+    ...pages.map((p) => ({ ...p, localized: false, subset: false })),
+    ...localizedPages.map((p) => ({ ...p, localized: true, subset: false })),
+    ...subsetPages.map((p) => ({ ...p, localized: false, subset: true })),
+  ].map(({ file, text, localized, subset }) => {
     const region = extractSentinelRegion(text);
     if (region === null) {
-      return { file, localized, sentinelMissing: true, claimedIds: new Set(), unknownClaims: new Set() };
+      return { file, localized, subset, sentinelMissing: true, claimedIds: new Set(), unknownClaims: new Set() };
     }
     const { claimedIds, unknownClaims } = extractSupportedClaims(region, index);
-    return { file, localized, sentinelMissing: false, claimedIds, unknownClaims };
+    return { file, localized, subset, sentinelMissing: false, claimedIds, unknownClaims };
   });
 
   // Cross-page disagreement = symmetric difference of claimed ids, computed only
   // across English pages that actually have a region (a missing region is its
   // own error).
   const present = perPage.filter((p) => !p.sentinelMissing);
-  const agreeing = present.filter((p) => !p.localized);
+  const agreeing = present.filter((p) => !p.localized && !p.subset);
   const disagreements = [];
   if (agreeing.length >= 2) {
     const union = new Set();
@@ -760,6 +772,29 @@ async function selfTest() {
   });
   assert("translated page without sentinels → hard fail", !locBare.ok);
 
+  // 16b) A route list (SUBSET_PAGE_FILES, follow-up to docs#794) is a Markdown
+  //      list of inline-code ids. It may name a subset without a disagreement,
+  //      but a retired, unknown or unbounded list fails.
+  const route = (body) => [{ file: "gateway/router-cross-dialect.mdx", text: wrap(body) }];
+  const subOk = checkModelCoverage({ pages: [enPage], subsetPages: route("- `gpt-5`"), registry: lcRegistry });
+  assert(
+    "route list: inline-code id resolves, subset raises no disagreement → ok",
+    subOk.ok && subOk.disagreements.length === 0 && subOk.pages.some((p) => p.subset && p.claimedIds.has("gpt-5")),
+  );
+  const subRetired = checkModelCoverage({ pages: [enPage], subsetPages: route("- `gpt-5`\n- `gpt-5-codex`"), registry: lcRegistry });
+  assert(
+    "route list claiming a retired id → flagged",
+    !subRetired.ok && subRetired.retiredClaims.some((c) => c.id === "gpt-5-codex" && c.file === "gateway/router-cross-dialect.mdx"),
+  );
+  const subUnknown = checkModelCoverage({ pages: [enPage], subsetPages: route("- `gpt-5`\n- `gpt-5.2`"), registry: lcRegistry });
+  assert("route list claiming an unknown id → flagged", !subUnknown.ok && subUnknown.pages.some((p) => p.unknownClaims.has("gpt-5.2")));
+  const subBare = checkModelCoverage({
+    pages: [enPage],
+    subsetPages: [{ file: "gateway/router-cross-dialect.mdx", text: "- `gpt-5`" }],
+    registry: lcRegistry,
+  });
+  assert("route list without sentinels → hard fail", !subBare.ok);
+
   // 17) Snapshot drift (follow-up to docs#702): the snapshot must hold the live
   //     registry's rows, in its order, with its id, name, provider, supported
   //     and lifecycle values. Columns the snapshot does not keep are ignored.
@@ -806,7 +841,8 @@ function printHelp() {
       "",
       "Reconciles the supported-model claims in quickstart/gateway.mdx and",
       "concepts/provider-support.mdx against the gateway model registry, and",
-      "checks their fr/ and es/ translations for retired or unknown claims.",
+      "checks their fr/ and es/ translations and the /router model list",
+      "(gateway/router-cross-dialect.mdx) for retired or unknown claims.",
       "",
       "Options:",
       "  --root <dir>        Docs root (default: repo root, resolved from scripts/).",
@@ -889,6 +925,15 @@ async function main() {
     }
     pages.push({ file: rel, text: readFileSync(p, "utf8") });
   }
+  const subsetPages = [];
+  for (const rel of SUBSET_PAGE_FILES) {
+    const p = resolve(root, rel);
+    if (!existsSync(p)) {
+      console.error(`✗ check-model-coverage: page not found at ${p}`);
+      exit(1);
+    }
+    subsetPages.push({ file: rel, text: readFileSync(p, "utf8") });
+  }
   const localizedPages = [];
   for (const rel of PAGE_FILES) {
     for (const locale of LOCALES) {
@@ -900,7 +945,7 @@ async function main() {
 
   let result;
   try {
-    result = checkModelCoverage({ pages, localizedPages, registry });
+    result = checkModelCoverage({ pages, localizedPages, subsetPages, registry });
   } catch (err) {
     console.error(`✗ check-model-coverage failed: ${err.message}`);
     exit(1);
@@ -971,7 +1016,8 @@ async function main() {
   }
   console.log(
     "\n✓ check-model-coverage: both pages reconciled against the registry's supported set" +
-      (localizedPages.length ? `, ${localizedPages.length} translation(s) claim no retired or unknown model.` : "."),
+      (localizedPages.length ? `, ${localizedPages.length} translation(s) claim no retired or unknown model` : "") +
+      `, ${subsetPages.length} route list(s) claim no retired or unknown model.`,
   );
   exit(0);
 }
