@@ -45,6 +45,8 @@
  *      but not (c): a translation may lag its English source, and
  *      check-i18n-lag.mjs tracks that. A retired model must still leave every
  *      translated list.
+ *   5b. Route lists. gateway/router-cross-dialect.mdx (SUBSET_PAGE_FILES) lists
+ *      the models one route accepts. It gets the same rules as a translation.
  *   6. Snapshot drift. When the live registry loads, the committed snapshot is
  *      compared with it (ids, row order, name, provider, supported, lifecycle).
  *      Drift FAILS, except on a pull request (GITHUB_EVENT_NAME=pull_request),
