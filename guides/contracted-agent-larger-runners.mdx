@@ -1,0 +1,54 @@
+---
+title: "Larger runners for contracted agents"
+description: "Run a repo's contracted-agent jobs on a bigger GitHub Actions runner, or a self-hosted one, by setting one repository variable. No workflow edit."
+sidebarTitle: "Larger runners"
+icon: "server"
+---
+
+A [contracted agent](/guides/contracted-agents) on the CI runner runs each job in your repo's GitHub Actions, on `ubuntu-latest` by default. A repo with a heavy build or a big test suite can run its jobs on a larger runner instead. You set one repository variable. The workflow file stays as it is.
+
+## Pick the runner
+
+The runner workflow (`.github/workflows/mnemom-agent-run.yml`) reads the runner from a variable:
+
+```yaml
+    runs-on: ${{ vars.MNEMOM_RUNNER || 'ubuntu-latest' }}
+```
+
+With no `MNEMOM_RUNNER` variable, jobs run on `ubuntu-latest`. Set it to a runner label and the next job runs there:
+
+```bash
+gh variable set MNEMOM_RUNNER --repo <owner/repo> --body ubuntu-latest-8-cores
+```
+
+Or set it in GitHub: **Settings** > **Secrets and variables** > **Actions** > **Variables** > **New repository variable**.
+
+- Set it on the org instead (`gh variable set MNEMOM_RUNNER --org <org> --body <label>`) to change every repo in the org at once. A repo variable wins over an org variable.
+- Delete the variable to go back to `ubuntu-latest`: `gh variable delete MNEMOM_RUNNER --repo <owner/repo>`.
+- A job that has started keeps its runner. The change applies from the next job.
+
+## Which labels work
+
+The label is any runner your repo can use:
+
+- **A GitHub larger runner.** An org admin creates it first, under the org's **Settings** > **Actions** > **Runners** > **New runner** > **New GitHub-hosted runner**. Use the name it was given as the label, for example `ubuntu-latest-8-cores`. Larger runners are billed per minute at their own rate, on your GitHub plan. See GitHub's [larger runners](https://docs.github.com/en/actions/using-github-hosted-runners/using-larger-runners) docs.
+- **A self-hosted runner.** Use one of its labels, for example `self-hosted`. The runner needs Node.js 22 or later on its path, or network access to install it, and network access to `api.mnemom.ai`, `gateway.mnemom.ai` and the npm registry.
+
+Use a Linux runner. The job installs the Mnemom CLI and the coding agent it runs from npm, and both are tested on Linux.
+
+<Warning>
+A label no runner has makes the job wait for one. GitHub cancels a job that waits more than 24 hours. If a job sits in **Queued** after you set the variable, check the label against **Settings** > **Actions** > **Runners**.
+</Warning>
+
+## If your workflow names its runner
+
+Workflows that setup wrote before this variable existed say `runs-on: ubuntu-latest`. Those ignore `MNEMOM_RUNNER`. Run setup again to update the workflow, or change that one line by hand to the line above. The rest of the workflow stays the same.
+
+## What carries over between jobs
+
+Each job starts on a fresh runner. A runner workflow on the `mnemom/agent-actions/contracted-agent` action keeps two caches that make the start faster. Neither can fail a job:
+
+- The Mnemom CLI and the coding agent, kept by their exact versions. A job on the same versions skips the install.
+- The agent's npm, uv and pip download caches, kept per repo and keyed on its lockfiles. A changed lockfile starts from the nearest older cache. A repo with no lockfile has no dependency cache.
+
+GitHub keeps caches per repo, up to its storage limit, and drops ones unused for 7 days.
