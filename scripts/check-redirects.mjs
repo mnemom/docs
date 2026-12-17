@@ -221,6 +221,28 @@ function classifyChains(chains, allow) {
   return { failures, warnings };
 }
 
+// Folders that hold a navigable page but neither resolve to a page of their own
+// nor have an explicit `/<folder>` redirect. Pure, so --self-test can cover both
+// outcomes: `resolves(slug)` says whether a slug is a page or a content file.
+function missingFolderShortcuts(pages, redirects, resolves, skipPrefixes = []) {
+  const redirectSources = new Set(
+    redirects
+      .map((r) => toSlug(r?.source ?? ""))
+      .filter((s) => s && !isWildcard(s)),
+  );
+  const folders = new Set();
+  for (const slug of pages) {
+    if (skipPrefixes.includes(slug.split("/")[0])) continue;
+    const parts = slug.split("/");
+    for (let i = 1; i < parts.length; i++)
+      folders.add(parts.slice(0, i).join("/"));
+  }
+  const missing = [...folders]
+    .sort()
+    .filter((f) => !resolves(f) && !redirectSources.has(f));
+  return { checked: folders.size, missing };
+}
+
 // ── Self-test ────────────────────────────────────────────────────────────────
 // Exercises the pure detectors above against in-memory fixtures — no docs.json
 // on disk. Mirrors the sibling gates' `--self-test` convention: prints ✓/✗ per
@@ -330,6 +352,50 @@ function runSelfTest() {
   {
     const r = classify([]);
     assert("empty table → 0 chains, 0 cycles", r.chains.length === 0 && r.cycles.length === 0);
+  }
+
+  // 7) Folder shortcuts: a folder with a navigable page needs a page or a redirect.
+  {
+    const pages = new Set([
+      "guides/a",
+      "guides/deep/b",
+      "agent/overview",
+      "fr/guides/a",
+    ]);
+    const isPage = (slug) => pages.has(slug);
+    const bare = missingFolderShortcuts(pages, [], isPage, ["fr"]);
+    assert(
+      "folder shortcut with no redirect → reported",
+      bare.missing.join(",") === "agent,guides,guides/deep",
+    );
+    assert(
+      "enforced-locale folders skipped",
+      !bare.missing.some((f) => f.startsWith("fr")),
+    );
+    const fixed = missingFolderShortcuts(
+      pages,
+      [
+        { source: "/guides", destination: "/guides/a" },
+        { source: "/guides/deep/", destination: "/guides/deep/b" },
+        { source: "/agent/:slug*", destination: "/agent/overview" },
+      ],
+      isPage,
+      ["fr"],
+    );
+    assert(
+      "explicit redirect (trailing slash normalized) clears; wildcard does not",
+      fixed.missing.join(",") === "agent",
+    );
+    const asPageItself = missingFolderShortcuts(
+      pages,
+      [],
+      (s) => isPage(s) || s === "agent",
+      ["fr"],
+    );
+    assert(
+      "folder that is a page itself → not reported",
+      !asPageItself.missing.includes("agent"),
+    );
   }
 
   console.log(`\nself-test: ${pass}/${total} assertions passed`);
@@ -575,22 +641,18 @@ if (!rootRedirect) {
 // must either be a page itself (<folder>.mdx or <folder>/index.mdx) or have an
 // explicit redirect whose source is exactly /<folder>.
 {
-  const redirectSources = new Set(
-    redirects.map((r) => toSlug(r?.source ?? "")).filter((s) => s && !isWildcard(s)),
+  const { checked, missing } = missingFolderShortcuts(
+    pages,
+    redirects,
+    resolves,
+    enforcedLocales,
   );
-  const folders = new Set();
-  for (const slug of pages) {
-    if (enforcedLocales.includes(slug.split("/")[0])) continue;
-    const parts = slug.split("/");
-    for (let i = 1; i < parts.length; i++) folders.add(parts.slice(0, i).join("/"));
-  }
-  for (const folder of [...folders].sort()) {
-    if (resolves(folder) || redirectSources.has(folder)) continue;
+  for (const folder of missing) {
     failures.push(
       `folder shortcut /${folder} has no redirect: add { "source": "/${folder}", "destination": "/${folder}/overview" } (or the folder's entry page) so it doesn't open whichever page is first in the navigation`,
     );
   }
-  if (verbose) console.log(`✓ folder shortcuts: ${folders.size} folder(s) checked`);
+  if (verbose) console.log(`✓ folder shortcuts: ${checked} folder(s) checked`);
 }
 
 // ── Report ───────────────────────────────────────────────────────────────
