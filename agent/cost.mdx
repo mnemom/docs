@@ -1,0 +1,65 @@
+---
+title: "What each run costs"
+sidebarTitle: "What each run costs"
+description: "Where to read the measured model cost of every pull request, session and job: the PR's Mnemom record check, the record file, mnemom agent show and the Mnemom MCP."
+icon: "receipt"
+keywords: ["cost", "pr cost", "record", "µ", "mu", "billing", "savings", "model cost"]
+---
+
+Every piece of work on Mnemom carries its measured model cost. You don't take our word for the savings: you read what each run cost.
+
+## On a pull request
+
+A PR from a Mnemom session or a contracted job gets a **Mnemom record** check. Its Cost row shows what this PR's work cost:
+
+```text
+Cost: model $0.42 · µ 2.1
+```
+
+When the session also did other work, the row splits this PR's share from the session's total:
+
+```text
+this PR: model $3.20 · µ 16 (session total model $12.90 · µ 64.5)
+```
+
+`model` is the model cost at list prices. `µ` is what Mnemom charged, or `µ pending` until billing settles it. Read it from a terminal:
+
+```bash
+SHA=$(gh pr view <pr> --repo <owner/repo> --json headRefOid -q .headRefOid)
+gh api repos/<owner/repo>/commits/$SHA/check-runs \
+  --jq '.check_runs[] | select(.name=="Mnemom record") | .output.text' | grep -i "cost"
+```
+
+The signed record is also committed to the PR as `.mnemom/records/<pr>.json`. Its PR statement holds the same figures in millimu:
+
+```bash
+jq '.statements[] | select(.typ=="AAP-PRRecord/v1") | .cost' .mnemom/records/<pr>.json
+```
+
+How the share is counted, field by field: [PR cost](/specifications/conduct-record#pr-cost). To check a record's signature yourself: [Verify a record](/specifications/conduct-record#verify-a-record).
+
+## For a session
+
+```bash
+mnemom agent show            # your newest session
+mnemom agent show fix-auth   # by name
+```
+
+`show` prints the session's goal, latest verdict and guardrails, including spend against the budget when you set one with `--budget`. See [Sessions](/agent/sessions#sessions-mnemom-agent-sessions-%2F-show).
+
+## For your org
+
+Connect the Mnemom MCP server (see [Connect over MCP](/mcp-clients)), then ask your agent:
+
+| Ask | Tool |
+| --- | --- |
+| Show my live session and its spend against the budget | `get_agent_session` |
+| What did my agents cost? (estimate at list prices) | `get_agent_costs` |
+| What does my org have left? | `get_mu_balance` |
+| Every µ charge | `get_billing_mu_ledger` |
+
+The portal shows the same balance at [mnemom.ai/settings/billing](https://mnemom.ai/settings/billing).
+
+## Compare with stock Claude Code
+
+The first launch of `mnemom agent` can estimate what Mnemom would have saved on your recent Claude Code sessions, from your own transcripts on your machine. See [What the savings screen shows](/agent/savings).

@@ -350,3 +350,40 @@ test("fail-closed: malformed docs.json → exit non-zero with a clear error", ()
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+// ── Reference tab: the API menu with tag groups nested in sections ─────────
+
+// docs.json with a Reference tab whose "API" menu holds the given top-level groups.
+const docsWithReference = (groups) => ({
+  navigation: { tabs: [{ tab: "Reference", menu: [{ item: "API", groups }, { item: "CLI", groups: [] }] }] },
+});
+
+test("Reference tab: a new op lands in its tag group inside its section; sections stay nested", () => {
+  const docs = docsWithReference([
+    { group: "API Reference", pages: ["api-reference/overview"] },
+    { group: "Posture and policy", pages: [{ group: "Tools", pages: [] }] },
+    { group: "Dojo", pages: ["api-reference/endpoint/post-dojo-claim-intent"] },
+  ]);
+  const r = run({ spec: { paths: { "/widgets": { get: widgetOp() } } }, pages: {}, docs });
+  assert.equal(r.added, 1);
+  const api = docs.navigation.tabs[0].menu[0];
+  assert.deepEqual(api.groups.map((g) => g.group), ["API Reference", "Posture and policy", "Dojo"]);
+  assert.deepEqual(api.groups[1].pages, [{ group: "Tools", pages: ["api-reference/endpoint/get-widgets"] }]);
+});
+
+test("Reference tab: a tag group with no page yet is created inside its section, not at the top level", () => {
+  const docs = docsWithReference([
+    { group: "API Reference", pages: ["api-reference/overview"] },
+    { group: "Cards", pages: [{ group: "Catalog", pages: ["api-reference/endpoint/get-catalog-values"] }] },
+  ]);
+  const op = widgetOp();
+  const r = run({
+    spec: { paths: { "/widgets": { get: op } } },
+    pages: {},
+    docs,
+  });
+  assert.equal(r.added, 1);
+  const api = docs.navigation.tabs[0].menu[0];
+  assert.deepEqual(api.groups.map((g) => g.group), ["API Reference", "Cards", "Posture and policy"]);
+  assert.equal(api.groups[2].pages[0].group, "Tools");
+});

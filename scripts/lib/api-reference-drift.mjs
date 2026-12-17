@@ -83,6 +83,36 @@ const GROUP_ORDER = [
   "Conscience Values", "Agent Containment", "Agent Runtime", "Safe House", "Trust & Network (AEGIS)",
 ];
 
+// Sections of the API menu in the Reference tab: each tag group belongs to one. The intro
+// group ("API Reference") stays first and unsectioned. A group that is in no section, such as
+// an internal-looking one still waiting on its owner (Dojo, Aletheia Support, Coherence, Blog),
+// stays a top-level group after the sections, in its usual order.
+export const API_SECTIONS = [
+  ["Agents and identity", ["Auth", "OAuth", "Agents", "A2A", "Agent Groups", "Agent Containment", "Agent Runtime"]],
+  ["Cards", ["Alignment", "Protection", "Unified cards", "Reclassification", "Catalog"]],
+  ["Posture and policy", ["Postures", "Enforcement", "Policy", "Conscience Values", "Tools"]],
+  ["Safe House and detection", ["Safe House", "Trust & Network (AEGIS)", "Drift", "Integrity", "Checkpoints", "Traces", "Analyze", "Sideband", "Recipes"]],
+  ["Reputation and risk", ["Risk", "Reputation", "Team Reputation", "Intelligence"]],
+  ["Governance and signals", ["Governance", "Verification", "Transparency", "Attestation", "On-Chain"]],
+  ["Orgs and teams", ["Organizations", "Teams", "Invites", "Invite Message Template", "Licensing", "Consent", "Domains", "MCP Servers"]],
+  ["Billing and µ", ["Billing", "Mu", "Code"]],
+  ["Webhooks and notifications", ["Notifications", "Webhook Notifications", "AIP Webhooks", "Webhooks"]],
+  ["Platform and tools", ["Connectors", "Onboarding", "Feedback", "Transactions"]],
+];
+const SECTION_NAMES = new Set(API_SECTIONS.map(([name]) => name));
+const SECTION_OF = new Map(API_SECTIONS.flatMap(([name, groups]) => groups.map((g) => [g, name])));
+
+/** Re-nest flat tag groups into API_SECTIONS, keeping each group's order. */
+export function nestInSections(groups) {
+  const head = groups.filter((g) => g.group === "API Reference");
+  const sections = API_SECTIONS.map(([name, members]) => ({
+    group: name,
+    pages: members.map((m) => groups.find((g) => g.group === m)).filter(Boolean),
+  })).filter((sec) => sec.pages.length > 0);
+  const rest = groups.filter((g) => g.group !== "API Reference" && !SECTION_OF.has(g.group));
+  return [...head, ...sections, ...rest];
+}
+
 // Not part of the programmatic product API — the web app / website surface.
 // (CookieAuth-only endpoints are excluded structurally below.)
 export const NON_API = new Set([
@@ -219,7 +249,25 @@ export function computeDrift({ spec, existingFiles, readEndpoint, docs }) {
   const allTabs = docs.navigation.tabs
     ?? docs.navigation.languages?.find((l) => l.default)?.tabs
     ?? docs.navigation.languages?.[0]?.tabs ?? [];
-  const tab = allTabs.find((t) => t.tab === "API Reference");
+  // The API reference is its own tab ("API Reference"), or a menu item ("API Reference" or
+  // "API") inside the Reference tab. In the Reference tab the tag groups sit inside the
+  // sections of API_SECTIONS; they are flattened here and re-nested once the groups are final.
+  const container =
+    allTabs.find((t) => t.tab === "API Reference") ??
+    allTabs.flatMap((t) => t.menu ?? []).find((m) => m.item === "API Reference" || m.item === "API");
+  const sectioned = (container.groups ?? []).some((g) => SECTION_NAMES.has(g.group));
+  const tab = { groups: [] };
+  if (sectioned) {
+    for (const g of container.groups) {
+      if (SECTION_NAMES.has(g.group)) {
+        for (const sub of g.pages ?? []) if (typeof sub === "object") tab.groups.push(sub);
+      } else {
+        tab.groups.push(g);
+      }
+    }
+  } else {
+    tab.groups = container.groups;
+  }
   const pagePath = (sl) => `api-reference/endpoint/${sl}`;
   const methodRank = (k) => METHODS.indexOf(k.split(" ")[0].toLowerCase());
   const sortOps = (a, b) => (a.path === b.path ? methodRank(a.key) - methodRank(b.key) : a.path < b.path ? -1 : 1);
@@ -300,6 +348,8 @@ export function computeDrift({ spec, existingFiles, readEndpoint, docs }) {
       return true;
     });
   for (const g of tab.groups) g.pages = prune(g.pages || []);
+  tab.groups = tab.groups.filter((g) => (g.pages || []).length > 0 || !sectioned);
+  container.groups = sectioned ? nestInSections(tab.groups) : tab.groups;
 
   return {
     toGen,
