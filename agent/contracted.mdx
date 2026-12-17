@@ -1,41 +1,38 @@
 ---
 title: "Contracted agents"
-description: "Turn a GitHub repo on so that a labelled issue is sealed as a contract and an agent opens the PR, and choose where its jobs run: your CI or your own machine."
+description: "Label a GitHub issue mnemom: it is sealed as a contract, an agent opens the pull request with a signed record. Runs on GitHub Actions or your server."
 sidebarTitle: "Contracted agents"
 icon: "file-contract"
 ---
 
-A contracted agent works from GitHub issues instead of your terminal. You file an issue and label it `mnemom`. Mnemom checks the request, seals it as a contract and starts a job. An agent does the work and opens a PR. The [Mnemom record](/agent/record) check on that PR shows the sealed contract.
+Label a GitHub issue `mnemom`. Mnemom seals it as a contract with a goal, acceptance checks and a fixed price, an agent does the work, and the pull request carries a signed record of what it did and what it cost.
 
-<Note>
-Contracted agents build on [durable sessions](/agent/durable). Mnemom durable agent and Mnemom contracted agents come with the Durable agent invite tier, enabled per Mnemom org by invitation. Ask for access at [mnemom.ai/waitlist](https://www.mnemom.ai/waitlist?interest=durable-agent). `setup contracted` checks this first. The server runner needs the experimental `dispatch` feature. It may change or be removed with no deprecation period.
-</Note>
+Contracted agents come with the durable agent invitation. They run in your repo's GitHub Actions, or on a server of yours (`--runner server`).
 
-## Set up a repo
+<Tip>
+**Have your agent set it up**
+
+```text
+Set me up on Mnemom contracted agents for <owner/repo> by following https://docs.mnemom.ai/agent/for-agents
+```
+</Tip>
+
+## Set up
 
 ```bash
 mnemom agent setup contracted <owner/repo>
 ```
 
-It prints its steps, then does the ones still to do. A re-run picks up where it left off. `--dry-run` prints the first screen and changes nothing. `--json` prints the plan and outcome as JSON and never prompts.
+Run it until every step shows `✓`. It stops each time it needs you, says what to do, and picks up where it left off on the next run. You approve four things, all in the browser:
 
-With the default runner (your CI), the steps are:
+1. **GitHub.** A code, so Mnemom can claim the repo and add workflows.
+2. **The Mnemom Record App.** Installed on the repo.
+3. **How the model is paid.** You pick, as with `mnemom agent`: your Claude subscription (sign in, then give your agent the one-time code the page shows) or an Anthropic API key (you paste it into GitHub's secret page, or it's the key already saved on your server).
+4. **The setup pull request.** You merge it.
 
-1. **Durable.** Checks that durable sessions are on for your org and turns the Mnemom record on.
-2. **GitHub App.** Checks that the Mnemom Record App is installed on the repo. If not, it prints the install link and waits. `--app <slug>` names a different App.
-3. **Model key.** Checks that the repo has an `ANTHROPIC_API_KEY` secret (by name only, never the value). If not, it takes the key from `$ANTHROPIC_API_KEY` or a hidden prompt. It also gives the same key to Mnemom for the intake check.
-4. **Turn on.** Switches the repo on with Mnemom.
-5. **Runner.** Checks that GitHub Actions is on, then opens a PR that adds the runner workflow and merges it. `--branch <name>` sets the PR branch (default `mnemom/record-enable`).
+Setup creates the `mnemom` label itself.
 
-If the runner PR is not merged yet, setup tells you to merge it before you file an issue.
-
-The runner step writes `.github/workflows/mnemom-agent-run.yml`, so your GitHub CLI login needs the `workflow` scope. A plain `gh auth login` does not include it, and GitHub then answers the write with `404 Not Found`. Add the scope once before you run setup:
-
-```bash
-gh auth refresh -h github.com -s workflow
-```
-
-If `GH_TOKEN` or `GITHUB_TOKEN` is set, `gh auth refresh` cannot change it: give that token permission to write workflow files (fine-grained token: **Workflows** read and write; classic token: the `workflow` scope).
+**The model.** By default Mnemom picks the model for each job (`auto`). To choose one yourself, add `--model mini|pro|max|ultra` (Haiku, Sonnet, Opus, Fable) to setup, or tell your agent which one.
 
 ### Set up without a browser
 
@@ -47,6 +44,20 @@ Setup can run on a machine with no browser or terminal, such as CI or a server:
 
 In a terminal with neither token set, setup asks you to approve in your browser, as before.
 
+## Your first issue
+
+Label an issue `mnemom`, with a goal and how to check it. A pull request opens, usually within minutes. Its **Mnemom record** check shows the cost: [What each run costs](/agent/cost).
+
+## Start a job from an issue
+
+Label an issue `mnemom` to start. Without the label, opening or editing an issue does nothing. Setup creates the `mnemom` label on the repo.
+
+Mnemom checks the request, seals it as a contract and starts a job. If the request is not clear enough, Mnemom sends it back with a comment, and you edit the issue to answer.
+
+The job opens a PR against the default branch and keeps working on it as you review. The PR gets a **Mnemom record** check that shows the sealed contract.
+
+[Hand an issue to the contracted agent](/agent/contracted/issues) covers how to write an issue that seals the first time, the optional limits block, and what the agent does on its PR.
+
 ## Pick the model
 
 `--model` sets the model the repo's jobs run on:
@@ -57,23 +68,13 @@ mnemom agent setup contracted <owner/repo> --model mini
 
 | Setting | Model |
 | --- | --- |
-| `auto` (default) | Mnemom picks. Today that is Haiku. |
+| `auto` (default) | Mnemom picks the model for each job. |
 | `mini` | Haiku |
 | `pro` | Sonnet |
 | `max` | Opus |
 | `ultra` | Fable |
 
 Each setting names a model family, not a fixed version, so a job runs the newest model of that family. The model that ran is written in the PR body. A job keeps the model it started on; a change applies to new jobs. You can also change it later in the [repo settings](/agent/contracted/issues#repo-settings).
-
-## Start a job from an issue
-
-Label an issue `mnemom` to start. Without the label, opening or editing an issue does nothing. Setup creates the `mnemom` label on the repo. If it could not, setup prints the command that creates it.
-
-Mnemom checks the request, seals it as a contract and starts a job. If the request is not clear enough, Mnemom sends it back with a comment, and you edit the issue to answer.
-
-The job opens a PR against the default branch and keeps working on it as you review. The PR gets a **Mnemom record** check that shows the sealed contract.
-
-[Hand an issue to the contracted agent](/agent/contracted/issues) covers how to write an issue that seals the first time, the optional limits block, and what the agent does on its PR.
 
 ## Runners
 
@@ -83,11 +84,10 @@ Every job runs on exactly one runner. The repo has a default, and a single job c
 |---|---|---|---|
 | CI (default) | `setup contracted <repo>` | GitHub Actions in your repo | 6 hours |
 | Server | `setup contracted <repo> --runner server` | Your own machine | None |
-| Mnemom-hosted (experimental) | `setup contracted <repo> --hosted` | Mnemom's infrastructure | Set by Mnemom per run |
 
 ### CI
 
-The runner is a GitHub Actions workflow that setup adds to the repo. It runs only on the default branch, is started by Mnemom, and needs the `ANTHROPIC_API_KEY` repo secret.
+The runner is a GitHub Actions workflow that setup adds to the repo. It runs only on the default branch, is started by Mnemom, and uses the model credential setup stored as a repo secret: a token for your Claude subscription, or your Anthropic API key (`ANTHROPIC_API_KEY`).
 
 A job can run for up to **6 hours** (`timeout-minutes: 360`). This is GitHub's hard limit for a job. The key the job gets from Mnemom also lasts 6 hours.
 
@@ -95,12 +95,13 @@ The Actions minutes are your own. To run a repo's jobs on a bigger or self-hoste
 
 ### Server
 
-With `--runner server`, jobs wait for a runner on your own machine:
+With `--runner server`, jobs run on a server of yours. Run setup on that server:
 
 ```bash
-mnemom experimental enable dispatch
-MNEMOM_EXECUTOR_KEY=<key> mnemom agent run --watch
+mnemom agent setup contracted <owner/repo> --runner server
 ```
+
+Setup opens no workflow pull request and stores no repo secret. It enrolls the machine (an org owner or admin approves a code in the browser) and installs `mnemom agent run --watch` as a service, the same way the durable agent's Host step installs the host daemon, so the runner keeps going across reboots. For the model credential, setup uses the key `mnemom agent` already saved on that server, or stores a token for your Claude subscription there.
 
 `mnemom agent run --once` runs a single job and exits.
 
@@ -128,33 +129,9 @@ mnemom agent runner revoke --this-machine     # this machine's own runner
 
 Both commands take `--json`.
 
-### Mnemom-hosted (experimental)
-
-<Note>
-The Mnemom-hosted runner is experimental. It is open to invited orgs, and each org can run only a capped number of hosted jobs at once.
-</Note>
-
-With `--hosted`, Mnemom runs the jobs. There is no workflow PR, no repo secret and no machine to keep running.
-
-```bash
-mnemom agent setup contracted <owner/repo> --hosted
-```
-
-The steps:
-
-1. **Hosted.** Confirms through GitHub that you administer the repo: you enter a code in your browser. The repo then switches to the hosted runner. You need admin or maintain on the repo, and the Mnemom Record App installed on it.
-2. **Model key.** Checks that an Anthropic key is stored for your org. If not, it reads one from a hidden prompt, or from stdin with `--model-key-stdin`. The key is stored encrypted at Mnemom. It pays for the intake check and for hosted runs, billed to you by Anthropic.
-
-`--json` cannot finish the GitHub step, so run setup once in a terminal. With no active org, setup uses your only team org. If you belong to several, it stops and asks you to run `mnemom org use <slug>`.
-
-- A hosted job needs a Mnemom balance. With none left, the job ends instead of starting.
-- When your org already has as many hosted jobs running as its cap allows, a new job waits and starts when one finishes. To raise your org's cap, email [support@mnemom.ai](mailto:support@mnemom.ai).
-- A re-run of setup with neither flag keeps the repo hosted. To leave hosted, pass `--runner ci` or `--runner server`.
-- If setup says the hosted runner is not turned on yet, it is not open to your org. Use CI or a server runner.
-
 ## Run one job on a different runner
 
-`mnemom agent fuel` seals a batch of contracts in one confirmation. `--runner ci|server|hosted` runs that batch's jobs on the runner you name. Without it, they use the repo's default.
+`mnemom agent fuel` seals a batch of contracts in one confirmation. `--runner ci|server` runs that batch's jobs on the runner you name. Without it, they use the repo's default.
 
 ```bash
 mnemom experimental enable fuel
@@ -163,7 +140,7 @@ mnemom agent fuel <file> --runner server
 
 ## What it costs
 
-You pay Anthropic directly for the model. Your Anthropic key pays for the intake check and for the agent's work. CI jobs also use your own GitHub Actions minutes. Hosted jobs draw on your Mnemom balance. Contracted agents are not a plan tier.
+You pay Anthropic directly for the model, through the Claude subscription or Anthropic API key you picked at setup. CI jobs also use your own GitHub Actions minutes. Contracted agents are not a plan tier.
 
 ## Turn a repo off
 
@@ -177,6 +154,6 @@ New issues on the repo are no longer sealed as contracts. GitHub is left as it i
 
 - [Hand an issue to the contracted agent](/agent/contracted/issues)
 - [Set up the Mnemom record](/agent/record)
-- [Durable sessions](/agent/durable)
+- [Durable agent](/agent/durable)
 - [Mnemom agent](/agent/sessions)
 - [The conduct record spec](/specifications/conduct-record)
