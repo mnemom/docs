@@ -260,7 +260,14 @@ export function computeDrift({ spec, existingFiles, readEndpoint, docs }) {
   if (sectioned) {
     for (const g of container.groups) {
       if (SECTION_NAMES.has(g.group)) {
-        for (const sub of g.pages ?? []) if (typeof sub === "object") tab.groups.push(sub);
+        for (const sub of g.pages ?? []) {
+          // A section holds tag groups only. A page placed straight in a section would be lost
+          // on re-nesting, so refuse it instead of dropping it from the nav.
+          if (typeof sub !== "object") {
+            throw new Error(`docs.json: section "${g.group}" holds the page "${sub}" directly; put it in a tag group`);
+          }
+          tab.groups.push(sub);
+        }
       } else {
         tab.groups.push(g);
       }
@@ -348,6 +355,8 @@ export function computeDrift({ spec, existingFiles, readEndpoint, docs }) {
       return true;
     });
   for (const g of tab.groups) g.pages = prune(g.pages || []);
+  // In the Reference tab an empty tag group would show as an empty heading inside its section,
+  // so it is dropped. The standalone API Reference tab keeps its groups as before.
   tab.groups = tab.groups.filter((g) => (g.pages || []).length > 0 || !sectioned);
   container.groups = sectioned ? nestInSections(tab.groups) : tab.groups;
 

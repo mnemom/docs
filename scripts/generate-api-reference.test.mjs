@@ -387,3 +387,34 @@ test("Reference tab: a tag group with no page yet is created inside its section,
   assert.deepEqual(api.groups.map((g) => g.group), ["API Reference", "Cards", "Posture and policy"]);
   assert.equal(api.groups[2].pages[0].group, "Tools");
 });
+
+test("Reference tab: a page placed straight in a section is refused, never dropped from the nav", () => {
+  const docs = docsWithReference([
+    { group: "API Reference", pages: ["api-reference/overview"] },
+    { group: "Cards", pages: ["api-reference/endpoint/foo", { group: "Catalog", pages: ["api-reference/endpoint/get-catalog-values"] }] },
+  ]);
+  assert.throws(
+    () => run({ spec: { paths: { "/widgets": { get: widgetOp() } } }, pages: {}, docs }),
+    /section "Cards" holds the page "api-reference\/endpoint\/foo" directly/,
+  );
+});
+
+test("Reference tab: a tag group left empty is dropped from its section", () => {
+  const docs = docsWithReference([
+    { group: "API Reference", pages: ["api-reference/overview"] },
+    { group: "Cards", pages: [{ group: "Catalog", pages: ["api-reference/endpoint/get-catalog-values"] }, { group: "Alignment", pages: [] }] },
+  ]);
+  run({ spec: { paths: { "/widgets": { get: widgetOp() } } }, pages: {}, docs });
+  const api = docs.navigation.tabs[0].menu[0];
+  const cards = api.groups.find((g) => g.group === "Cards");
+  assert.deepEqual(cards.pages.map((g) => g.group), ["Catalog"]);
+});
+
+test("API Reference tab (not sectioned): an empty tag group is kept, as before", () => {
+  const docs = docsWith([
+    { group: "API Reference", pages: ["api-reference/overview"] },
+    { group: "Dojo", pages: [] },
+  ]);
+  run({ spec: { paths: { "/widgets": { get: widgetOp() } } }, pages: {}, docs });
+  assert.ok(docs.navigation.tabs[0].groups.some((g) => g.group === "Dojo"));
+});
