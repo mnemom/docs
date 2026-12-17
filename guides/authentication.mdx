@@ -5,7 +5,7 @@ sidebarTitle: "Authentication"
 icon: "key"
 ---
 
-Mnemom supports four authentication paths — passkeys, password + MFA, SSO, and API keys — each mapped to the operations it is meant for. A small set of account-security actions are gated by **AAL2 step-up**: a fresh user-verification gesture on top of the current session. This page is the operator-level reference; for the end-user passkey walkthrough, see [Passkeys](/guides/passkeys). For how a CLI or a headless agent authenticates (as opposed to a human at the dashboard), see [API reference overview](/api-reference/overview#authentication) and the [OAuth device flow guide](/guides/oauth-device-flow).
+Mnemom supports three authentication paths — passkeys, password + MFA, and API keys — each mapped to the operations it is meant for. A small set of account-security actions are gated by **AAL2 step-up**: a fresh user-verification gesture on top of the current session. This page is the operator-level reference; for the end-user passkey walkthrough, see [Passkeys](/guides/passkeys). For how a CLI or a headless agent authenticates (as opposed to a human at the dashboard), see [API reference overview](/api-reference/overview#authentication) and the [OAuth device flow guide](/guides/oauth-device-flow).
 
 ---
 
@@ -15,10 +15,11 @@ Mnemom supports four authentication paths — passkeys, password + MFA, SSO, and
 |---|---|---|---|
 | Passkey (WebAuthn / FIDO2) | Dashboard sign-in, SDK-issued sessions | AAL2 if the gesture is fresh | Settings → Account → Passkeys |
 | Password + MFA (TOTP) | Dashboard sign-in, recovery path from lost passkeys | AAL2 when MFA is completed in the current flow | Settings → Security |
-| SSO (Okta, Entra ID, Google Workspace) | Org-enforced dashboard sign-in | AAL1 by default; reaches AAL2 only via the same in-session step-up gesture other methods use | Org Settings → SSO |
 | API key | Server-to-server API calls | N/A — bound to the org, scoped by role | Settings → API Keys or Org Settings → API Keys |
 
 Passkeys are **phishing-resistant** (scoped to `mnemom.ai`, never presented to a wrong origin) and **not a shared secret** (Mnemom stores only the public half). They are the recommended default.
+
+Company SSO (SAML sign-in through Okta, Microsoft Entra ID or Google Workspace) is not available yet. If your organization needs it, contact [support@mnemom.ai](mailto:support@mnemom.ai).
 
 <Note>
 **Headless agents** (CI runners, containerised workers, server-side pipelines) cannot complete the browser-redirect flow. Use the [OAuth 2.0 device-authorization grant](/guides/oauth-device-flow) instead — the agent obtains a short `user_code`, the operator approves it in a browser, and the agent polls the token endpoint to receive an access token.
@@ -30,7 +31,7 @@ Passkeys are **phishing-resistant** (scoped to `mnemom.ai`, never presented to a
 
 A passkey is a public/private keypair created by your device on enrollment, unlocked only by a biometric or PIN, and usable only at `mnemom.ai`. End-user steps:
 
-1. Sign in to the dashboard the normal way (password + MFA, or SSO).
+1. Sign in to the dashboard the normal way (password + MFA).
 2. Open **Settings → Account → Passkeys** and click **Add a passkey**.
 3. Give it a friendly name ("MacBook Touch ID", "YubiKey — office").
 4. Confirm the device's biometric / PIN.
@@ -46,7 +47,7 @@ See [Passkeys](/guides/passkeys) for browser support, troubleshooting, and the f
 
 A small set of destructive account-security actions require **Authenticator Assurance Level 2 (AAL2)**: a user-verification gesture completed in the current session, not carried over from an older one.
 
-The step-up is presented inline: when an AAL2-protected action is attempted and the current session does not already carry an AAL2 claim, the dashboard prompts for a passkey gesture (or a TOTP code for password users). Passkey-minted sessions satisfy AAL2 for their lifetime — WebAuthn is inherently multi-factor under NIST SP 800-63B. AAL2 is currently a binary session property (once a session reaches AAL2 it stays there — there is no separate time-boxed re-auth window), and SSO sessions do not automatically inherit AAL2 from the IdP's own step-up state; an SSO user goes through the same in-session gesture as everyone else. Each WebAuthn step-up challenge is single-use and valid for 60 seconds.
+The step-up is presented inline: when an AAL2-protected action is attempted and the current session does not already carry an AAL2 claim, the dashboard prompts for a passkey gesture (or a TOTP code for password users). Passkey-minted sessions satisfy AAL2 for their lifetime — WebAuthn is inherently multi-factor under NIST SP 800-63B. AAL2 is currently a binary session property (once a session reaches AAL2 it stays there — there is no separate time-boxed re-auth window). Each WebAuthn step-up challenge is single-use and valid for 60 seconds.
 
 Actions that require AAL2 step-up today:
 
@@ -54,7 +55,7 @@ Actions that require AAL2 step-up today:
 - Disabling MFA
 - Revoking a session (your own, or all other sessions)
 
-Other sensitive actions — API key management, SSO configuration, org membership and deletion, agent containment — are gated by role and org membership (see [Org Admin](/guides/org-admin)) rather than by a fresh AAL2 gesture.
+Other sensitive actions — API key management, org membership and deletion, agent containment — are gated by role and org membership (see [Org Admin](/guides/org-admin)) rather than by a fresh AAL2 gesture.
 
 ---
 
@@ -162,8 +163,6 @@ If you lose all your passkeys and cannot complete MFA, use the password recovery
 6. Re-enroll a fresh passkey from your new device.
 
 Completing the password-recovery flow invalidates all existing sessions. If passkeys were enrolled at the time of the recovery, Mnemom logs an internal security-review event — surface it to support via the dashboard if it was not you.
-
-For SSO-enforced organizations, recovery goes through your IdP; Mnemom's recovery path does not apply.
 
 ## Deleting your account
 
