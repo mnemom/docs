@@ -86,6 +86,30 @@ mnemom agent sessions answer fix-login latest 1           # answer the newest op
 
 **`sessions senders list|add|remove <name>`** manages the other agents allowed to send to the session (up to 32).
 
+## Ask the owner from any harness
+
+Claude Code seats ask through the Mnemom plugin's hook on `AskUserQuestion`. A seat that runs any other harness has no such hook, so it uses the same question route through one command:
+
+```bash
+mnemom agent host seat-ask [--wait <seconds>] [--id <tool_use_id>] < questions.json
+```
+
+The harness runs it as a tool call and reads one JSON line from stdout. The command posts the question to the session, **parks** until the owner answers, and returns. It reads the seat's identity from the environment the host daemon sets (`MNEMOM_SEAT_SOCKET`, `MNEMOM_SEAT_SESSION_ID`, `MNEMOM_SEAT_SPAWN_ID`, `MNEMOM_SEAT_EPOCH`). It holds no key and never reads a prompt. Outside a seat it exits 2 and does nothing.
+
+Send the questions on stdin as a JSON array, or as `{"questions": [...], "tool_use_id": "..."}`. Each question has `question`, `header`, 2 to 4 `options` (`label`, `description`) and `multiSelect`, and a call carries 1 to 4 questions. Without an id, asking the same questions again returns the question that is already open.
+
+| State | Exit | What the seat does |
+| --- | --- | --- |
+| `answered` | 0 | Continue with `answers`, a map from each question's text to the chosen label or free text. |
+| `dismissed` | 3 | Decide without it, or ask differently. |
+| `expired` | 4 | Nobody answered within 24 hours. Decide without it, or ask again later. |
+| `handed_off` | 5 | The wait window (`--wait`, 540 seconds by default) ended first. End the turn: the answer arrives as the seat's next message. |
+| `busy` | 6 | An earlier question is still with the owner. A session has one open question; ask again after its answer arrives. |
+| `unavailable` | 1 | The question was not recorded. |
+| `invalid` | 2 | Not a seat, or the input is malformed. |
+
+The owner answers exactly as for a Claude Code seat: `mnemom agent sessions answer`, Slack, or the MCP tools `list_session_questions` and `answer_session_question`. Both route to the same question and the seat resumes either live (while it is parked) or from its inbox (after a hand-off).
+
 ## Pause, resume, end and amend
 
 ```bash
