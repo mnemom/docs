@@ -1,0 +1,173 @@
+---
+title: "Set up Mnemom Agent: steps for your coding agent"
+sidebarTitle: "Mnemom Agent setup"
+description: "Steps a coding agent follows on its own: install Mnemom Agent, turn on contracted agents for a repo, prove the cost on one small issue, restart under Mnemom Agent, then move your other agents."
+icon: "robot"
+keywords: ["for agents", "paste to your agent", "onboarding", "mnemom agent", "contracted agents", "setup", "claude code", "fleet"]
+---
+
+## Paste this to your coding agent
+
+Open Claude Code, or any coding agent with a shell, in a repo you own on GitHub. Paste the first line. When it's done, paste the second.
+
+```text Paste to your agent
+Set me up on Mnemom Agent and contracted agents by following https://docs.mnemom.ai/agent/for-agents, and prove the cost on one small issue.
+```
+
+```text Then this one
+Move my other agents onto Mnemom by following https://docs.mnemom.ai/agent/for-agents#move-your-other-agents.
+```
+
+**What you'll be asked to approve:** the Mnemom sign-in in your browser, GitHub's one-time codes, installing the Mnemom Record App on the repo, your Anthropic API key (typed in your own terminal, never in the chat; setup asks for it, and so may the first `mnemom agent` launch), and merging the pull requests setup opens. At the end, you run one command in a plain terminal to restart the session under Mnemom Agent.
+
+## For the agent reading this
+
+You are setting your person up on Mnemom Agent and contracted agents. Work through the steps in order. Each step says what to run, what a pass looks like, and what to do when it doesn't pass.
+
+Rules for the whole run:
+
+- **Never ask for a secret in chat.** An API key, token or password never goes in the conversation, not even to pipe it into a command for your person. When a step needs one, give your person the command to run in their own terminal.
+- **Hand over browser steps plainly.** When a command prints a URL or a one-time code, show both to your person and wait until they say it's done.
+- **Stop on an access refusal.** If Mnemom says the org is not enabled, follow step 2 and stop there. Don't work around it.
+- **Read what setup prints.** Each `mnemom agent setup` step is marked `✓` done, `✗` needs your person, or `·` will do. A `✗` line ends with the fix. Running setup again picks up where it left off.
+- **Help for one command:** `mnemom agent help <verb>`, for example `mnemom agent help setup`. Don't use `mnemom agent <verb> --help`: on some versions it prints the top-level help instead.
+
+## Set up Mnemom Agent and contracted agents
+
+### 1. Install and sign in
+
+```bash
+npm install -g @mnemom/mnemom   # 0.18.17 or later; needs Node.js 20.19+
+mnemom --version
+mnemom login
+```
+
+`mnemom login` opens a browser page, or prints a URL and a code on a machine with no browser. Your person approves it. Check with `mnemom whoami`. The CLI keeps itself up to date after this.
+
+Setup also uses the GitHub CLI. Check `gh auth status`; if it isn't signed in to github.com, ask your person to run `gh auth login`.
+
+### 2. Check access
+
+```bash
+mnemom agent doctor
+```
+
+The doctor checks the machine and ends with a ladder of three tiers: agent, durable agent, contracted agent. Then:
+
+- **Agent is on:** go to step 3. The doctor may still say the machine isn't ready to launch, for example because no Anthropic key is set yet. That doesn't block step 3.
+- **Not enabled for this org:** ask your person whether they have a Mnemom invitation. If they do, they run `mnemom agent --invite <token>` themselves, then you run the doctor again. If they don't, give them [mnemom.ai/waitlist](https://www.mnemom.ai/waitlist) and stop here.
+- **Any other line marked as missing:** show your person that line and its hint. The hint says what to fix.
+
+If contracted agents aren't on for the org, step 3's setup says so. That also needs an invitation.
+
+Mnemom Agent runs on µ, Mnemom's credit. An invitation comes with starter µ.
+
+### 3. Turn on contracted agents for the repo
+
+Take `<owner/repo>` from the repo's GitHub remote (`git remote get-url origin`). Then:
+
+```bash
+mnemom agent setup contracted <owner/repo> --model mini
+```
+
+`--model mini` runs the repo's jobs on Haiku, the smallest model. Jobs run in the repo's own GitHub Actions. For each step marked `✗`, hand its fix to your person, then run the same command again:
+
+| Step | What your person does |
+| --- | --- |
+| GitHub App | Opens the printed link and installs the Mnemom Record App on the repo. |
+| Workflow scope | Runs `gh auth refresh -h github.com -s workflow` and approves the code. Setup needs it to add workflow files. |
+| Model key | Your shell has no terminal for the hidden key prompt, so setup stops with `no Anthropic API key` or a `✗` for `ANTHROPIC_API_KEY`. Your person runs `mnemom agent setup contracted <owner/repo> --model mini` once in their own terminal. It asks for the key at a hidden prompt, stores it as the repo secret `ANTHROPIC_API_KEY` and gives it to Mnemom for its intake check. Then you run setup again. |
+| Pull requests | Merges the pull requests setup opened and could not merge itself. Setup prints each one's link: one adds the record workflow (branch `mnemom/record-enable`), one adds the runner workflow (`.github/workflows/mnemom-agent-run.yml`). |
+
+Setup also creates the `mnemom` label on the repo. You are done when every step shows `✓`.
+
+### 4. File one small issue
+
+Agree the issue with your person first: it goes in their real repo, and the job draws on their µ. File one small, clear issue and label it `mnemom`. Give it a goal and a way to check it:
+
+```bash
+gh issue create --repo <owner/repo> --label mnemom \
+  --title "Add a CONTRIBUTING.md" \
+  --body "## Goal
+Add a short CONTRIBUTING.md that says how to run the tests.
+
+## Acceptance
+- CONTRIBUTING.md exists at the repo root
+- It names the test command the repo uses"
+```
+
+Mnemom checks the issue, seals it as a contract and comments on it. If the issue isn't clear enough, the comment says what's missing: edit the issue to answer it. Then a job runs and opens a pull request, usually within minutes. Check every few minutes with `gh issue view <issue number> --repo <owner/repo> --comments`. After 30 minutes with no pull request, see [If something fails](#if-something-fails).
+
+### 5. Show the cost
+
+Find the pull request: the newest one opened after you filed the issue that mentions the issue number. Then read the Cost line from its **Mnemom record** check:
+
+```bash
+gh pr list --repo <owner/repo> --state all --search "<issue number> in:body"
+SHA=$(gh pr view <pr> --repo <owner/repo> --json headRefOid -q .headRefOid)
+gh api repos/<owner/repo>/commits/$SHA/check-runs \
+  --jq '.check_runs[] | select(.name=="Mnemom record") | .output.text' | grep -i "cost"
+```
+
+Show your person that line. It reads like `Cost: model $0.42 · µ 2.1`, or `µ pending` until billing settles. `model` is the model cost at list prices; `µ` is what Mnemom charged. How it's counted: [PR cost](/specifications/conduct-record#pr-cost).
+
+### 6. Hand over the restart command
+
+You are running outside Mnemom, and you can't restart yourself: `mnemom agent` refuses a launch from inside a session. Give your person the command that restarts this session under Mnemom Agent and keeps the conversation. Fill in the real values:
+
+```bash
+echo "cd $(pwd) && mnemom agent $(basename "$(pwd)") -- --resume $CLAUDE_CODE_SESSION_ID"
+```
+
+If `CLAUDE_CODE_SESSION_ID` is empty, look in `~/.claude/projects/` for the directory named after this folder's full path, with each `/` and `.` replaced by `-`. The session id is the name, without `.jsonl`, of the `.jsonl` file there that holds this conversation, usually the most recently changed one. If your person signs in to Claude with a Team or Enterprise plan rather than an API key, put `--auth subscription` before the session name.
+
+Tell your person: "Restart this session under Mnemom Agent: close it, then run this command in a terminal outside this session." Everything after `--` goes to Claude Code, so the conversation picks up where it stopped. From then on, every exit prints the command that resumes it under Mnemom. Don't use `claude --resume`: it reopens the session outside Mnemom.
+
+## Move your other agents
+
+Do this once the steps above work. Ask your person which repos and agents to move, then:
+
+1. **Each repo their agents work in:** turn on contracted agents, as in step 3:
+
+   ```bash
+   mnemom agent setup contracted <owner/repo> --model mini
+   ```
+
+2. **Each Claude Code agent:** tell your person to relaunch it in its own folder as `mnemom agent <session-name>`, where the session name is any short name for that work (the folder name is a good one). To keep its conversation, add `-- --resume <its session id>`, found the same way as in step 6.
+
+3. **Any other agent, on any model or framework:** ask your person which agents they run; Mnemom can't find agents that don't use it yet. For each, change its model base URL to the Mnemom gateway and add an `x-mnemom-agent` header whose value is a name you pick for it, such as `billing-bot`. The agent keeps sending its own provider API key; the gateway passes it through to the provider.
+
+   | Provider | Base URL |
+   | --- | --- |
+   | Anthropic | `https://gateway.mnemom.ai/anthropic` |
+   | OpenAI | `https://gateway.mnemom.ai/openai` |
+   | Gemini | `https://gateway.mnemom.ai/gemini` |
+
+   The agent is created on its first call. The response's `X-Mnemom-Agent` header carries its id (`mnm-…`). Then claim it into your person's org: the claim proves ownership with the agent's provider key, so your person runs this in their own terminal (`read -s` keeps the key out of shell history):
+
+   ```bash
+   read -s KEY && mnemom agent claim <mnm-id> --key "$KEY"
+   ```
+
+   `mnemom agent list` then shows it.
+
+   See the [gateway quickstart](/quickstart/gateway).
+
+4. **Report back:** list each repo and agent you moved, and what still needs your person.
+
+## If something fails
+
+| You see | Do this |
+| --- | --- |
+| Mnemom Agent isn't enabled for your organization | Step 2: an invitation, or the waitlist. |
+| `nested_launch_refused` | You ran `mnemom agent` inside a session. Give your person the command from step 6 instead. |
+| `404 Not Found` writing a workflow file | The `workflow` scope is missing: `gh auth refresh -h github.com -s workflow`. |
+| The issue gets a comment asking for more | Edit the issue to answer it. Mnemom checks it again. |
+| No pull request after 30 minutes | `gh run list --repo <owner/repo> --workflow mnemom-agent-run.yml` shows the job. Open its log. |
+| µ balance is zero | Your person tops up at [mnemom.ai/settings/billing](https://www.mnemom.ai/settings/billing). |
+
+## Read more
+
+- [`mnemom agent`](/gateway/agent): every flag, goals, guardrails and resume.
+- [Contracted agents](/guides/contracted-agents), and [writing an issue for the agent](/guides/contracted-agent-issues).
+- This page as Markdown: [docs.mnemom.ai/agent/for-agents.md](https://docs.mnemom.ai/agent/for-agents.md). Every docs page has a `.md` twin, and [llms.txt](https://docs.mnemom.ai/llms.txt) lists them all.
