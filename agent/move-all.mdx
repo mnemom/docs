@@ -69,13 +69,13 @@ You are a coding agent: Claude Code, running under Mnemom Agent. Your person pas
 
    ```bash
    ssh -o BatchMode=yes -o ConnectTimeout=5 <alias> 'bash -ls' <<'READ'
-   id -un; mnemom --version; mnemom agent handoff --cli codex --json
+   id -un; mnemom --version
+   mnemom agent handoff --cli codex --json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);console.log(JSON.stringify({cli_version:j.cli_version,org:j.org}))})'
    READ
-   fly ssh console -a <app> -u <user> -C 'bash -lc "id -un; mnemom --version; mnemom agent handoff --cli codex --json"'
    ```
 
-   Use `zsh -ls` where the login shell is zsh. If the route fails, the machine is "couldn't reach": report it, and don't try another way. If `id -un` prints `root`, ask your person which user their agents run as, and use that user. Never scan as `root`.
-4. From the JSON, read only `cli_version` and `org` for now, and don't print the rest: step 2 reads the lists. A machine counts only if `cli_version` is 0.18.18-next.9 or later and `org.org_id` is the same as this computer's. If the command fails, or its JSON has no `cli_version`, the CLI there is older. A machine that doesn't count: report it with the line your person runs there (`npm install -g @mnemom/mnemom@next`, or `mnemom org use <org>`), and move nothing on it.
+   The last line prints only `cli_version` and `org`. Through another route, such as `fly ssh console -a <app> -u <user>`, send the same lines the way that route runs a command. Use `zsh -ls` where the login shell is zsh. If the route fails, the machine is "couldn't reach": report it, and don't try another way. If `id -un` prints `root`, ask your person for a route that logs in as the user their agents run as, and use only that. Never scan as `root`.
+4. A machine counts only if `cli_version` is 0.18.18-next.9 or later and `org.org_id` is the same as this computer's. If the command fails, or its JSON has no `cli_version`, the CLI there is older. A machine that doesn't count: report it with the line your person runs there (`npm install -g @mnemom/mnemom@next`, or `mnemom org use <org>`), and move nothing on it.
 5. On another machine, never look for more machines.
 
 ### Step 2. Look on each machine
@@ -158,7 +158,7 @@ mnemom agent handoff --cli codex --session <session_id> --json
 - `code: "session_running"`: still open. Report "open: close it first", with `steps[0].fix` to run after. Never stop it.
 - `code: "name_in_use"`: the name your person gave is taken by another session. Offer them the free name in `steps[0].fix`, or ask for another.
 - `code: "other_user"`: it's in another user's home folder. Report `owned by <user>, not touched; run as <user>:` followed by `steps[0].fix`. Never run it.
-- `state: "needs"` and no `code`: no window could open, over SSH or with no display. `steps[0].fix` is the line to run on that machine. Before you run it anywhere, check that the line is one line, is `cd <folder> && ` followed by `mnemom agent` (with only `HOME=`, `CLAUDE_CONFIG_DIR=` or `CODEX_HOME=` settings between them), ends with `<session_id>`, has between `mnemom agent` and `<session_id>` only a name and the words `--no-yolo`, `--cli`, `codex`, `--`, `--resume` or `resume`, and that, apart from that one `&&`, every character in it is a letter, a digit, a space or one of `._/-=:`. If not, don't run it: report it for your person to type. If its user runs tmux (`tmux ls` works), write the line to a file there and start it in a tmux window. `<name>` is the entry's `name`, which is only lowercase letters, digits and `-`; if it isn't, report the line instead. Through a route other than ssh, send the same two commands its way:
+- `state: "needs"` and no `code`: no window could open, over SSH or with no display. `steps[0].fix` is the line to run on that machine. Before you run it anywhere, check that the line is one line, is `cd <folder> && ` followed by `mnemom agent` (with only `HOME=`, `CLAUDE_CONFIG_DIR=` or `CODEX_HOME=` settings between them), ends with `<session_id>`, has between `mnemom agent` and `<session_id>` only a name that starts with a letter or digit, and the words `--no-yolo`, `--cli`, `codex`, `--`, `--resume` or `resume`, and that, apart from that one `&&`, every character in it is a letter, a digit, a space or one of `._/-=:`. If not, don't run it: report it for your person to type. If its user runs tmux (`tmux ls` works), write the line to a file there and start it in a tmux window. `<name>` is the entry's `name`, which is only lowercase letters, digits and `-`; if it isn't, report the line instead. Through a route other than ssh, send the same two commands its way:
 
   ```bash
   ssh <alias> 'umask 077; mkdir -p ~/.mnemom/move; cat > ~/.mnemom/move/<session_id>.sh' <<'EOF'
