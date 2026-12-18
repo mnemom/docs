@@ -1,58 +1,38 @@
 ---
 title: "Connect over MCP"
-description: "Connect Mnemom's Model Context Protocol servers to Claude Code, Claude Desktop, Cursor, and VS Code"
+description: "Connect Mnemom's docs-search Model Context Protocol server to Claude Code, Claude Desktop, Cursor, and VS Code. The control-plane MCP is retired."
 sidebarTitle: "MCP clients"
 icon: "plug"
 keywords: ["MCP", "Model Context Protocol", "Claude", "Cursor", "VS Code"]
 ---
 
-Mnemom operates two public [Model Context Protocol](https://modelcontextprotocol.io) servers. Both use the streamable-HTTP transport, so any MCP client that supports remote HTTP servers can connect.
+Mnemom operates one public [Model Context Protocol](https://modelcontextprotocol.io) server: documentation search. It uses the streamable-HTTP transport, so any MCP client that supports remote HTTP servers can connect.
 
-<Columns cols={2}>
-  <Card title="Control plane" icon="shield-check">
-    `https://api.mnemom.ai/mcp`
+<Card title="Docs search" icon="book-open">
+  `https://docs.mnemom.ai/mcp`
 
-    75 tools mirroring the `mnemom` CLI — Trust Ratings, Alignment & Protection Cards, governance signals, postures, teams, webhooks, and API keys. `tools/list` is public; tool execution authenticates exactly as the [REST API](/api-reference/overview).
-  </Card>
-  <Card title="Docs search" icon="book-open">
-    `https://docs.mnemom.ai/mcp`
+  Read-only tools over this documentation and the OpenAPI spec: `search_mnemom_docs`, `query_docs_filesystem_mnemom_docs` and `submit_feedback` (files a report about a documentation page). No authentication.
+</Card>
 
-    Three tools — `search_mnemom_docs` and `query_docs_filesystem_mnemom_docs` (both read-only, over this documentation and the OpenAPI spec) plus `submit_feedback` (files a report about a documentation page). No authentication.
-  </Card>
-</Columns>
+<Warning>
+  **The control-plane MCP server at `api.mnemom.ai/mcp` is retired.** It now answers only a notice and exposes no tools. Do not add it to a client. Remove it if you added it earlier.
+</Warning>
 
-<Note>
-  The control plane authenticates with the same credentials as the REST API: a **Bearer token** (an OAuth access token, obtained the same way `mnemom login` obtains one — see [OAuth device flow](/guides/oauth-device-flow)) or an **`X-Mnemom-Api-Key`**. See [Authentication](/api-reference/overview#authentication). The docs-search server needs no auth.
-</Note>
+## What replaces the control-plane server
 
-## Authentication
+Your agent still does everything it did over MCP, through three surfaces that all authenticate the same way:
 
-**Get a key.** Create one in the [portal](https://www.mnemom.ai/settings/api-keys), or run `mnemom login` then `mnemom api-key create --name mcp-client`; the key is printed once. Send it as the `X-Mnemom-Api-Key` header. Or skip the key and sign in through your browser (see the tip below). The two paths that put an agent under Mnemom, your coding agent or any agent, are on [Start here](/start-here).
+- **The Mnemom skill.** [github.com/mnemom/skills](https://github.com/mnemom/skills) (`skills/mnemom/SKILL.md`) teaches a coding agent how to use Mnemom. Install it from that repository; this site links to it and does not copy it.
+- **The CLI.** `mnemom` — see the [CLI reference](/gateway/cli).
+- **The REST API.** See the [API reference](/api-reference/overview). A Bearer token or an `X-Mnemom-Api-Key` works on every call. `mnemom login` obtains a token; see [OAuth device flow](/guides/oauth-device-flow).
 
-Set your token once in the environment, then reference it from each client config:
-
-```bash
-export MNEMOM_TOKEN="<your Bearer access token or mnm_… API key>"
-```
-
-The control-plane server passes the value through as `Authorization: Bearer <token>`. To use an API key instead, send it as the `X-Mnemom-Api-Key` header.
-
-<Tip>
-An MCP client that implements OAuth 2.1 discovery does not need a manually-pasted token at all: an unauthenticated call gets a `401` with a `WWW-Authenticate` header pointing at `https://api.mnemom.ai/.well-known/oauth-protected-resource/mcp`, and the client can follow that to a normal browser sign-in. The manual `Authorization`/`X-Mnemom-Api-Key` header below is the explicit, scripted alternative for clients that don't do OAuth discovery.
-</Tip>
+The exact commands and requests, one per task, are on [Use Mnemom from an agent](/guides/use-mnemom-from-an-agent).
 
 ## Client setup
 
 <Tabs>
   <Tab title="Claude Code">
-    Add both servers from the CLI:
-
     ```bash
-    # Control plane (authenticated)
-    claude mcp add --transport http mnemom https://api.mnemom.ai/mcp \
-      --header "Authorization: Bearer $MNEMOM_TOKEN"
-
-    # Docs search (read-only, no auth)
     claude mcp add --transport http mnemom-docs https://docs.mnemom.ai/mcp
     ```
 
@@ -64,10 +44,6 @@ An MCP client that implements OAuth 2.1 discovery does not need a manually-paste
     ```json
     {
       "mcpServers": {
-        "mnemom": {
-          "url": "https://api.mnemom.ai/mcp",
-          "headers": { "Authorization": "Bearer ${MNEMOM_TOKEN}" }
-        },
         "mnemom-docs": {
           "url": "https://docs.mnemom.ai/mcp"
         }
@@ -81,11 +57,6 @@ An MCP client that implements OAuth 2.1 discovery does not need a manually-paste
     ```json
     {
       "servers": {
-        "mnemom": {
-          "type": "http",
-          "url": "https://api.mnemom.ai/mcp",
-          "headers": { "Authorization": "Bearer ${MNEMOM_TOKEN}" }
-        },
         "mnemom-docs": {
           "type": "http",
           "url": "https://docs.mnemom.ai/mcp"
@@ -96,19 +67,12 @@ An MCP client that implements OAuth 2.1 discovery does not need a manually-paste
   </Tab>
   <Tab title="Claude Desktop">
     Claude Desktop launches MCP servers as local processes, so bridge the
-    remote endpoints with [`mcp-remote`](https://www.npmjs.com/package/mcp-remote).
+    remote endpoint with [`mcp-remote`](https://www.npmjs.com/package/mcp-remote).
     Add to `claude_desktop_config.json`:
 
     ```json
     {
       "mcpServers": {
-        "mnemom": {
-          "command": "npx",
-          "args": [
-            "-y", "mcp-remote", "https://api.mnemom.ai/mcp",
-            "--header", "Authorization: Bearer ${MNEMOM_TOKEN}"
-          ]
-        },
         "mnemom-docs": {
           "command": "npx",
           "args": ["-y", "mcp-remote", "https://docs.mnemom.ai/mcp"]
@@ -123,22 +87,18 @@ An MCP client that implements OAuth 2.1 discovery does not need a manually-paste
 
 ## Verify the connection
 
-`tools/list` is public on both servers, so you can confirm reachability with a raw JSON-RPC call before wiring up a client:
+`tools/list` needs no auth, so you can confirm reachability with a raw JSON-RPC call before wiring up a client:
 
 ```bash
-curl -sS -X POST https://api.mnemom.ai/mcp \
+curl -sS -X POST https://docs.mnemom.ai/mcp \
   -H "Content-Type: application/json" \
   -H "Accept: application/json, text/event-stream" \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' \
-  | jq '.result.tools | length'
+  | jq '.result.tools[].name'
 ```
 
-You should see the tool count (75 for the control plane, 3 for docs search). Tool **execution** on the control plane enforces the same authorization as the equivalent REST call — an unauthenticated client can enumerate tools but not invoke privileged ones.
-
-## Discovery
-
-The control-plane server publishes a discoverable [MCP server card](https://www.mnemom.ai/.well-known/mcp/server-card.json) (`server.json` shape) at `https://www.mnemom.ai/.well-known/mcp/server-card.json`. Clients that resolve server cards can configure themselves from that single URL.
+You should see the three tool names listed above.
 
 <Card title="Agent surface map" icon="bot" href="https://www.mnemom.ai/for-agents">
-  The full set of Mnemom's agent-facing surfaces — discovery files, well-known metadata, and both MCP endpoints — is catalogued on the For Agents page.
+  The full set of Mnemom's agent-facing surfaces — discovery files, well-known metadata and the docs MCP endpoint — is catalogued on the For Agents page.
 </Card>

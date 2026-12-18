@@ -1,0 +1,77 @@
+---
+title: "Use Mnemom from an agent"
+description: "Exact CLI commands and REST requests an agent runs to publish a card, set protection, manage postures and read a Trust Rating."
+sidebarTitle: "Use Mnemom from an agent"
+icon: "terminal"
+keywords: ["agent", "CLI", "REST", "skill", "card publish", "protection", "posture", "reputation"]
+---
+
+This page is the command reference for an agent that operates Mnemom for its person. It does not teach the workflow: that is the [Mnemom skill](https://github.com/mnemom/skills) (`skills/mnemom/SKILL.md`). First-time setup (install, sign-in, products) is on [Mnemom setup: instructions for a coding agent](/agent/for-agents).
+
+The control-plane MCP server is retired, so these are the three ways in: the CLI, the REST API and the skill. Docs search stays available over MCP; see [MCP clients](/mcp-clients).
+
+## Authenticate
+
+```bash
+mnemom login                 # add --no-browser on a machine with no browser
+export MNEMOM_TOKEN="<Bearer access token or mnm_… API key>"
+```
+
+Send a Bearer token as `Authorization: Bearer $MNEMOM_TOKEN`, or an API key as `X-Mnemom-Api-Key`. See [Authentication](/api-reference/overview#authentication). The examples below use the Bearer header.
+
+## Publish an Alignment Card
+
+Validate, then publish. Run `mnemom card show --agent <agent>` first to see what is live.
+
+```bash
+mnemom card validate card.yaml
+mnemom card publish --agent <agent> card.yaml
+```
+
+Over REST, `PUT` the card document for the agent. The body is the card; its shape is in the [Alignment Card schema](/specifications/alignment-card-schema).
+
+```bash
+curl -X PUT "https://api.mnemom.ai/v1/alignment/agent/<agent_id>" \
+  -H "Authorization: Bearer $MNEMOM_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d @card.json
+```
+
+Enforcement modes have their own endpoint: `PUT` or `PATCH /v1/alignment/agent/{agent_id}/modes`. See the [API reference](/api-reference/overview).
+
+## Set protection
+
+```bash
+mnemom protection validate protection.yaml
+mnemom protection publish protection.yaml
+mnemom protection show
+```
+
+```bash
+curl -X PUT "https://api.mnemom.ai/v1/protection/agent/<agent_id>" \
+  -H "Authorization: Bearer $MNEMOM_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d @protection.json
+```
+
+The Protection Card is org-defined; see [Protection Card](/concepts/protection-card).
+
+## Postures
+
+A [Trust Posture](/concepts/trust-posture) is team-scoped and set by an org admin.
+
+```bash
+mnemom posture list --org <org_id>
+mnemom posture create --org <org_id> --slug <slug> --name "<name>" --from posture.yaml
+mnemom posture update <posture_id> --from posture.yaml
+mnemom posture assign <posture_id> --team <team_id>
+```
+
+## Read a Trust Rating
+
+```bash
+curl "https://api.mnemom.ai/v1/reputation/<agent_id>" \
+  -H "Authorization: Bearer $MNEMOM_TOKEN"
+```
+
+`GET /v1/reputation/{agent_id}/history` and `/events` return the trail behind the score. See [Reputation scores](/concepts/reputation-scores).

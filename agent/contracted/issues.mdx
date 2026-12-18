@@ -153,58 +153,6 @@ time_limit: 2h
 
 If you only want the label and not the template file, add the `mnemom` label by hand when you open the issue.
 
-## Do the same over MCP
-
-The Mnemom MCP server's `seal_contracts` tool submits the same request without a GitHub issue. It takes a batch of 1 to 50 contracts for one repo. Your MCP client sends your GitHub token as the `X-GitHub-Token` header, and Mnemom checks your write access to the repo with it. The token is never a tool argument.
-
-Each contract carries the same limits as structured fields:
-
-| Field | Meaning | Matches the block's |
-|---|---|---|
-| `budget_usd` | Spend ceiling in US dollars, greater than 0. | `budget_usd` |
-| `max_turns` | Turn ceiling, greater than 0. | `max_turns` |
-| `time_limit_s` | Time ceiling in **seconds**, greater than 0. `2h` is `7200`. | `time_limit` |
-
-Set `source` to `"mcp"`. Put the goal in `statement`, the acceptance items in `requirements`, and the scope in `allowed_paths` and `forbidden_paths`. Pass the request as you wrote it in `request` (`title` and `body`): the check compares the contract with it.
-
-```json
-{
-  "org_id": "org_...",
-  "repo": "acme/web",
-  "source": "mcp",
-  "contracts": [
-    {
-      "request": {
-        "title": "Accept plus signs in login emails",
-        "body": "POST /login returns 500 when the email has a plus sign. It must return 200."
-      },
-      "contract": {
-        "statement": "POST /login accepts emails that contain a plus sign and returns 200 for valid credentials.",
-        "requirements": [
-          "A test in tests/auth/login.test.ts covers an email with a plus sign.",
-          "npm test passes."
-        ],
-        "allowed_paths": ["src/auth/**", "tests/auth/**"],
-        "forbidden_paths": ["migrations/**"],
-        "budget_usd": 5,
-        "max_turns": 80,
-        "time_limit_s": 7200
-      }
-    }
-  ]
-}
-```
-
-`seal_contracts` answers at once with an `intake_id` and the status `judging`. Call `get_contract_intake` until the status changes:
-
-| Status | Meaning |
-|---|---|
-| `send_back` | Something is missing. It lists what, per contract. Nothing was sealed. Fix the contracts and submit again. |
-| `accepted` | Every contract was sealed. It returns one seal per contract, in order, with its sha256. Commit each contract's text to `.mnemom/contracts/<contract_sha256>.json` in the repo. |
-| `unavailable` | Nothing was sealed. Submit again later. |
-
-The tool descriptions in your MCP client name every field, so an agent can discover them without this page.
-
 ## After the pull request opens
 
 The job does not end when the pull request opens. The agent waits on the pull request and wakes when there is something to act on.
@@ -278,17 +226,17 @@ The model the job started on stays the same for the whole job. A change to the r
 
 To end a job before its pull request is merged or closed, stop it. The agent stops at once and is not woken again. The pull request stays open; close it yourself if you no longer want it.
 
-The job's sealer can stop it, and so can an owner or admin of the Mnemom org. Over MCP, `get_jobs` lists the org's jobs, and its `can_act` field says whether you may stop each one. Then call `stop_job` with the org, the job id and a one-line reason:
+The job's sealer can stop it, and so can an owner or admin of the Mnemom org. Send the org, the job id and a one-line reason:
 
 ```json
 {
   "org_id": "org_...",
-  "job_id": "<job id from get_jobs>",
+  "job_id": "<job id>",
   "reason": "Superseded by a manual fix."
 }
 ```
 
-Over the API, send the same `reason` to `POST /v1/orgs/{org_id}/door2/jobs/{job_id}/stop`.
+Send the `reason` to `POST /v1/orgs/{org_id}/door2/jobs/{job_id}/stop`.
 
 | Answer | Meaning |
 |---|---|
