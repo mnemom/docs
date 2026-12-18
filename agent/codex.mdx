@@ -1,0 +1,123 @@
+---
+title: "Use Codex with Mnemom Agent"
+description: "Run OpenAI's Codex CLI through the Mnemom gateway with mnemom agent --cli codex, on your own OpenAI API key."
+sidebarTitle: "Codex"
+icon: "terminal"
+---
+
+`mnemom agent --cli codex` launches OpenAI's [Codex CLI](https://github.com/openai/codex)
+with its model traffic routed through the Mnemom gateway. The session runs as your
+governed agent and is on your record, just like a Claude Code session.
+
+Codex runs on **your own OpenAI API key**. OpenAI bills that key for the model
+usage. Mnemom does not supply or pay for OpenAI access.
+
+## What you need
+
+- **Mnemom Agent access** for your organization, the same as for Claude Code. See
+  [Redeem an invitation](/agent/sessions#redeem-an-invitation). An organization
+  without access is refused before anything starts.
+- **The Codex CLI** on your `PATH`:
+
+  ```bash
+  npm install -g @openai/codex
+  codex --version
+  ```
+
+- **An OpenAI API key** in `OPENAI_API_KEY`:
+
+  ```bash
+  export OPENAI_API_KEY=sk-...
+  ```
+
+  Codex has to use the API key. A ChatGPT-plan sign-in (`codex login` with your
+  ChatGPT account) cannot be routed through a gateway. Without `OPENAI_API_KEY`
+  the launch stops and says so.
+
+Check the machine before you launch:
+
+```bash
+mnemom agent doctor --cli codex
+```
+
+The `codex` row shows whether Codex was found, its version, and whether
+`OPENAI_API_KEY` is set. It never prints the key. `mnemom agent doctor --json`
+reports the same under `harnesses.codex`.
+
+## Run
+
+```bash
+cd your-project
+mnemom agent --cli codex
+```
+
+The usual `mnemom agent` options work: a session name, and `--goal` to seal a goal
+contract that the gateway grades each turn against.
+
+```bash
+mnemom agent fix-auth --cli codex --goal "make login work on Safari"
+```
+
+Anything after `--` goes to Codex unchanged, including a Codex subcommand such
+as `exec` or `review`. For a non-interactive run that edits files, use `exec`
+with `-s workspace-write` (Codex no longer accepts `--full-auto`):
+
+```bash
+mnemom agent nightly-check --cli codex -- exec -s workspace-write "run the test suite and fix what fails"
+```
+
+Codex keeps its own approval and sandbox settings: `mnemom agent` passes it no
+permission flag, so `--no-yolo` and Claude Code's permission defaults do not
+apply.
+
+To resume, `mnemom agent show` prints the command, for example
+`mnemom agent nightly-check --cli codex -- resume --last`. It resumes Codex's
+newest session in that folder. Drop `--last` to pick one from Codex's list.
+
+At launch, `mnemom agent` prints the gateway door Codex is routed through
+(`/openai/v1`) and the headers it declares. Your Mnemom session key reaches Codex
+only through its environment, never its command line, and is revoked when Codex
+exits.
+
+## What is on the record
+
+A Codex session is recorded the same way as a Claude Code session:
+
+- It runs as your governed agent. `mnemom agent` claims the agent into your org
+  before launch, and never starts on an unclaimed one.
+- Each model call goes through the gateway and appears in your traces.
+- With `--goal`, the sealed contract, the gateway's verdict on each turn and the
+  guardrail gauges show in `mnemom agent show`. See
+  [Sessions in the mnemom agent guide](/agent/sessions).
+- The launch checks your org's µ balance, as it does for Claude Code. See
+  [Account and µ balance](/agent/sessions#account-and-%C2%B5-balance).
+
+## Claude Code only
+
+These features are not available with Codex:
+
+- The launch shapes other than the terminal: `--remote-control` and `--server`.
+- [Durable sessions](/agent/durable) (`--new`) and the
+  [Slack channel](/agent/slack) (`--slack`).
+
+  `mnemom agent --cli codex` refuses these flags with a message that says
+  Codex launches in this terminal only. If durable sessions or `slack_listen`
+  are on in your settings, a Codex launch says it starts without them and
+  launches.
+- The Mnemom plugin, the status line and the terminal conduct receipt.
+
+## Turn it off
+
+`mnemom agent --cli codex` uses the Codex adapter by default. To switch it off, set:
+
+```bash
+export MNEMOM_AGENT_HARNESS_ADAPTERS=off
+```
+
+With the adapter off, Codex starts with a warning and its traffic is not routed
+through the Mnemom gateway, so the session is not on your record.
+
+## Related
+
+- [mnemom agent](/agent/sessions): the full launcher guide
+- [CLI reference](/gateway/cli): every `mnemom` command
