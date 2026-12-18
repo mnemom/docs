@@ -69,7 +69,7 @@ You are a coding agent: Claude Code, running under Mnemom Agent. Your person pas
 
    ```bash
    ssh -o BatchMode=yes -o ConnectTimeout=5 <alias> '"$SHELL" -lis' <<'READ'
-   echo ---mnemom-read---; id -u; command -v mnemom || echo "mnemom not on PATH"; mnemom --version; echo ---mnemom-end---
+   echo; echo ---mnemom-read---; id -u; command -v mnemom || echo "mnemom not on PATH"; mnemom --version; echo ---mnemom-end---
    READ
    ```
 
@@ -80,7 +80,7 @@ You are a coding agent: Claude Code, running under Mnemom Agent. Your person pas
    - 0.18.18-next.9 or later: read its org from the CLI's own answer, in the same shell, between the same markers:
 
      ```bash
-     echo ---mnemom-read---; mnemom agent handoff --cli codex --json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);console.log(JSON.stringify({cli_version:j.cli_version,org:j.org}))})'; echo ---mnemom-end---
+     echo; echo ---mnemom-read---; mnemom agent handoff --cli codex --json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);console.log(JSON.stringify({cli_version:j.cli_version,org:j.org}))})'; echo ---mnemom-end---
      ```
 
    A machine counts only if it is 0.18.18-next.9 or later and its `org.org_id` is the same as this computer's; otherwise report it with `mnemom org use <org>`. On a machine that doesn't count, step 2 reads everything but the session lists (2.2), and nothing on it moves.
@@ -93,7 +93,7 @@ Run every read below on each machine through your person's route, in the same sh
 ```bash
 mask() { perl -pe 's/\b(Bearer|Basic)\s+\S+/$1 ***/gi; s#(://[^:/\s]+:)[^@\s]+@#$1***@#g; s/((?:key|token|secret|passw(?:or)?d|auth)\w*(?:\W?[=:]\s*|\s+))\S+/$1***/gi; s/\b(sk-|gh[opsu]_|xox[abp]-|AKIA|mnm_|pinv_)[\w-]+/$1***/g'; }
 ssh -o BatchMode=yes <alias> '"$SHELL" -lis' <<'READ' | mask
-echo ---mnemom-read---; <read>; echo ---mnemom-end---
+echo; echo ---mnemom-read---; <read>; echo ---mnemom-end---
 READ
 ```
 
@@ -117,7 +117,7 @@ On this computer, run `"$SHELL" -lis` the same way. Through another route, run t
    It lists and moves nothing, and exits `0`. Read `claude_sessions` and `codex_sessions`, newest first, at most 20 each. Each entry has `session_id`, `cwd`, `last_active` (Codex: `started_at`), `name`, `name_taken`, `on_mnemom`, `running` and `pid`. A Claude Code entry also has `permission_mode` and `permission_mode_after`. Read no other field of an entry. Keep a session only if:
    - `on_mnemom` is `false`;
    - it isn't `managed by <tool>` in 1;
-   - it was last active (Codex: started) in the last 7 days, in a folder that isn't temporary, a scratch folder, a worktree or a CI checkout. The list already leaves most of those out. Also skip a session whose folder's `.git` is a file (a linked worktree: `test -f '<cwd>/.git'`), and a headless run that a script or an SDK app started (`claude -p` or `--print` in 1 or 3).
+   - it was last active (Codex: started) in the last 7 days, in a folder that isn't temporary, a scratch folder, a worktree or a CI checkout. The list already leaves most of those out. Also skip a session whose folder is under `/tmp`, `/private/tmp`, `/var/tmp`, `/private/var/tmp`, `$TMPDIR` or `/var/folders`, a session whose folder's `.git` is a file (a linked worktree: `test -f '<cwd>/.git'`), and a headless run that a script or an SDK app started (`claude -p` or `--print` in 1 or 3).
 
    Give counts for the rest. If a list holds 20, say older sessions may exist that it didn't show. `running: true` means it's open now: keep it in the table, marked "open: close it first". `running: null` means the machine can't tell (Windows): mark it "close it first if it's open".
 3. **Scheduled jobs.** `crontab -l`. `ls ~/Library/LaunchAgents`, and for each one: `plutil -extract ProgramArguments json -o - <plist>` (never `EnvironmentVariables`). `systemctl --user list-units --type=service,timer --all --no-pager`, then `systemctl --user cat <unit> | grep -E '^Exec'`. When a job runs a script, follow it one level in: `grep -nE '\b(claude|codex)\b' <script>`. Note the repo the script is in, if any (`git -c core.fsmonitor=false -C <script folder> rev-parse --show-toplevel`). Self-hosted GitHub runners: `ls -d ~/actions-runner*`. Root jobs and `/Library/LaunchDaemons`: names only, "system".
