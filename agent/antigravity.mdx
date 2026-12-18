@@ -1,0 +1,177 @@
+---
+title: "Use Antigravity CLI with Mnemom Agent"
+description: "Run Google's Antigravity CLI (agy) through the Mnemom gateway with mnemom agent --cli agy, on your own Gemini API key."
+sidebarTitle: "Antigravity CLI"
+icon: "terminal"
+keywords: ["antigravity", "agy", "antigravity cli", "gemini", "--cli agy", "harness"]
+---
+
+`mnemom agent --cli agy` launches Google's Antigravity CLI (`agy`) with its model
+traffic routed through the Mnemom gateway. The session runs as your governed agent
+and is on your record, just like a Claude Code session.
+
+agy runs on **your own Gemini API key**. Google bills that key for the model
+usage. Mnemom does not supply or pay for Gemini access.
+
+## What you need
+
+- **Mnemom Agent access** for your organization, the same as for Claude Code. See
+  [Redeem an invitation](/agent/sessions#redeem-an-invitation). An organization
+  without access is refused before anything starts.
+- **The latest Mnemom CLI**:
+
+  ```bash
+  npm install -g @mnemom/mnemom@latest
+  mnemom --version
+  ```
+
+- **Antigravity CLI** on your `PATH`. Mnemom has verified agy 1.6.0.
+
+  ```bash
+  curl -fsSL https://antigravity.google/cli/install.sh | bash
+  agy --version
+  ```
+
+- **A Gemini API key** in `GEMINI_API_KEY`:
+
+  ```bash
+  export GEMINI_API_KEY=...
+  ```
+
+  agy has to use the API key. A Google sign-in cannot be routed through a
+  gateway, and you don't need one. Without `GEMINI_API_KEY` the launch stops and
+  says so.
+
+### Use a paid Gemini key
+
+Your prompts reach Google through the gateway on your own Gemini API key. How
+Google may use them follows that key's tier and Google's terms. On a paid
+(billing-enabled) key, Google does not use your prompts to improve its products.
+On the free tier it may, and people may review them. Use a paid key. See
+[Google's Gemini API terms](https://aistudio.google.com/docs/terms).
+
+In Mnemom's tests, with no Google sign-in and agy's self-update off, agy made no
+connection except to the gateway.
+
+## Check your machine
+
+Before you launch, run:
+
+```bash
+mnemom agent doctor --cli agy
+```
+
+The `agy` row shows whether agy was found, its version, and whether
+`GEMINI_API_KEY` is set. It never prints the key. It warns if your agy build is
+not the one Mnemom verified. `mnemom agent doctor --json --cli agy` reports the
+same under `harnesses.agy`.
+
+## Run
+
+```bash
+cd your-project
+mnemom agent --cli agy
+```
+
+The usual `mnemom agent` options work: a session name, and `--goal` to seal a goal
+contract that the gateway grades each turn against.
+
+```bash
+mnemom agent fix-auth --cli agy --goal "make login work on Safari"
+```
+
+Anything after `--` goes to agy unchanged.
+
+agy keeps its own approval settings: `mnemom agent` passes it no permission flag,
+so `--no-yolo` and Claude Code's permission defaults do not apply. agy also
+manages its own context window.
+
+agy uses `gemini-3.1-pro-preview` unless you set your own model list in
+`AGY_LLM_GATEWAY_MODELS`.
+
+At launch, `mnemom agent` prints the gateway door agy is routed through
+(`/gemini`). Your Gemini key and your Mnemom session key reach agy only through
+its environment, never its command line. `mnemom agent` also turns off agy's
+self-update for the session, so the agy that runs is the one it checked.
+
+<Note>
+On macOS, if your organization manages Antigravity with admin settings
+(`/Library/Application Support/Antigravity/admin_settings.json`), those settings
+decide where agy's traffic goes. `mnemom agent` then refuses to launch. Ask your
+admin to remove the LLM gateway setting from Antigravity's admin settings.
+</Note>
+
+## Resume
+
+`mnemom agent show` prints the resume command, for example
+`mnemom agent fix-auth --cli agy -- --continue`. It continues agy's newest
+conversation in that folder. To pick another, use `-- --conversation <id>`.
+
+## Move an agy conversation onto Mnemom Agent
+
+To move a conversation you started with plain `agy`, ask agy to run:
+
+```bash
+mnemom agent handoff
+```
+
+It opens a new terminal window with this conversation running under Mnemom Agent.
+Close the old window: both would write to the same conversation. The new window
+needs `GEMINI_API_KEY`, so set it in your shell profile.
+
+From a plain terminal, list the conversations you can move:
+
+```bash
+mnemom agent handoff --cli agy
+```
+
+It shows each folder's newest agy conversation. Move one with:
+
+```bash
+mnemom agent handoff --cli agy --session <id>
+```
+
+agy keeps only each folder's newest conversation on record. For an older one,
+handoff prints the line to run from its folder instead. Handoff reads only agy's
+list of recent conversations, never what is in them.
+
+See [Move a session onto Mnemom Agent](/agent/move-a-session) for Claude Code.
+
+## What is on the record
+
+An agy session is recorded the same way as a Claude Code session:
+
+- It runs as your governed agent. `mnemom agent` claims the agent into your org
+  before launch, and never starts on an unclaimed one.
+- Each model call goes through the gateway and appears in your traces.
+- With `--goal`, the sealed contract, the gateway's verdict on each turn and the
+  guardrail gauges show in `mnemom agent show`. See
+  [Sessions in the mnemom agent guide](/agent/sessions).
+- The launch checks your org's µ balance, as it does for Claude Code. See
+  [Account and µ balance](/agent/sessions#account-and-%C2%B5-balance).
+
+## Claude Code only
+
+These features are not available with agy:
+
+- [Durable sessions](/agent/durable) (`--new`) and the
+  [Slack channel](/agent/slack) (`--slack`). agy launches in this terminal only.
+- [Contracted agents](/agent/contracted). They do not run agy.
+- The Mnemom plugin, the status line and the terminal conduct receipt.
+
+## Turn it off
+
+`mnemom agent --cli agy` uses the agy adapter by default. To switch it off, set:
+
+```bash
+export MNEMOM_AGENT_HARNESS_ADAPTERS=off
+```
+
+With the adapter off, agy starts with a warning and its traffic is not routed
+through the Mnemom gateway, so the session is not on your record.
+
+## Related
+
+- [mnemom agent](/agent/sessions): the full launcher guide
+- [Use Codex with Mnemom Agent](/agent/codex): `mnemom agent --cli codex` on your own OpenAI API key
+- [CLI reference](/gateway/cli): every `mnemom` command
