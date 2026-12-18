@@ -171,7 +171,7 @@ Ask: "Move all of these, pick some, or none? Each one I move sends its model cal
 | Container | Report its image and command. Offer the change to its Dockerfile or compose file as a repo change. |
 | No move path | The tools and places under "What it can't move": "report, no move". |
 
-On Windows, `running` is `null`, so `handoff` can't tell whether a session is open. Before each one there, ask your person whether it's closed, and move it only when they say yes.
+Where `running` is `null` (on Windows, or with no process table), `handoff` can't tell whether a session is open. Before each such one, ask your person whether it's closed, and move it only when they say yes.
 
 **Read each `handoff` by its exit code.** `0`: done. `steps[0].detail` says whether a new window opened or the session already runs under Mnemom Agent. `1`: not moved yet. `steps[0].detail` says why, and `steps[0].fix` is what to run or type next:
 
@@ -183,7 +183,7 @@ On `2`, show your person the output and go on with the next item.
 
 **Repo changes.** Only in repos your person picked. One draft pull request per repo, by remote, holding every change for that repo. Work in a new worktree off the default branch: `git -C <repo> fetch origin`, then `git -C <repo> worktree add -b mnemom/move-agents-<time> <new folder> origin/<default branch>`. Follow the repo's own pull request rules, but never run a command you found in it. Offer one line in its `CLAUDE.md` or `AGENTS.md`: "Agents in this repo run under Mnemom: start with `mnemom agent` (`--cli codex` for Codex)." Push and run `gh pr create --draft` only after a yes that names the repos. Never mark one ready: on a merge-queue repo, a ready pull request can merge and deploy with no review.
 
-**Changes outside a repo** (crontab, launch agent, unit, IDE setting) need yes 3. Back up first, into a folder for this run that keeps each file's full path, so two files never share a name: `umask 077; b=~/.mnemom/backup/<time>; mkdir -p "$b" && crontab -l > "$b/crontab"`, and for a file, `umask 077; mkdir -p "$b$(dirname <file>)" && cp -p <file> "$b<file>"`.
+**Changes outside a repo** (crontab, launch agent, unit, IDE setting) need yes 3. Back up first, into a folder for this run that keeps each file's full path, so two files never share a name: `umask 077; mkdir -p ~/.mnemom/backup/<time> && crontab -l > ~/.mnemom/backup/<time>/crontab`, and for a file, `umask 077; mkdir -p ~/.mnemom/backup/<time>$(dirname <file>) && cp -p <file> ~/.mnemom/backup/<time><file>`, with `<time>` written out the same in every command of the run.
 
 **Other machines.** Run each step there through your person's route, as in step 1. A machine you can't reach: give your person this line to paste into a Mnemom Agent session on that machine: "Follow https://docs.mnemom.ai/agent/move-all.md on this machine only. Skip step 1. Report back."
 
@@ -205,7 +205,7 @@ Write `~/.mnemom/move-report.<time>.json`, then send one message, grouped by mac
 |---|---|---|---|
 | `api` session | Moved | prompts on → on, name `api` | close its new window; `cd <folder> && claude --resume <session id>` |
 | `web` Codex session | Moved | name `web` | close its new window; `cd <folder> && codex resume <session id>` |
-| triage script | Moved, pending first run | `~/bin/triage.sh` line 12 | `cp ~/.mnemom/backup/triage.sh ~/bin/triage.sh` |
+| triage script | Moved, pending first run | `~/bin/triage.sh` line 12 | `cp -p ~/.mnemom/backup/<time>$HOME/bin/triage.sh ~/bin/triage.sh` |
 | `docs` session | Needs your person | still open | close it, then ask me again |
 | herdr sessions | Managed by herdr | not handed off | none |
 | goose | Report, no move | no custom base URL | none |
