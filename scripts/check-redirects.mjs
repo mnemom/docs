@@ -22,9 +22,11 @@
  *      `?query` suffix is ignored. Reachability (not nav membership) is
  *      the real test: Mintlify serves unlisted `.mdx` files, and a page
  *      listed as `foo/index` is served at `/foo`.
- *   4. Asserts the regression invariant behind the "root lands on
- *      for-agents instead of introduction" bug: a redirect from `/` to
- *      `/introduction` exists, and `introduction` is a navigable page.
+ *   4. Asserts the root invariant: a redirect from `/` to `/start-here`
+ *      (the entry page that offers both products) exists, and `start-here`
+ *      is a navigable page. Also asserts every folder holding a navigable
+ *      page is a page itself or has an explicit `/<folder>` redirect, so a
+ *      folder shortcut never depends on navigation order.
  *   5. Validates multi-locale parity for every ENFORCED locale — derived
  *      data-driven from `navigation.languages` (each non-default language;
  *      currently fr, es), NOT a hard-coded list, so a future locale (e.g.
@@ -219,6 +221,28 @@ function classifyChains(chains, allow) {
   return { failures, warnings };
 }
 
+// Folders that hold a navigable page but neither resolve to a page of their own
+// nor have an explicit `/<folder>` redirect. Pure, so --self-test can cover both
+// outcomes: `resolves(slug)` says whether a slug is a page or a content file.
+function missingFolderShortcuts(pages, redirects, resolves, skipPrefixes = []) {
+  const redirectSources = new Set(
+    redirects
+      .map((r) => toSlug(r?.source ?? ""))
+      .filter((s) => s && !isWildcard(s)),
+  );
+  const folders = new Set();
+  for (const slug of pages) {
+    if (skipPrefixes.includes(slug.split("/")[0])) continue;
+    const parts = slug.split("/");
+    for (let i = 1; i < parts.length; i++)
+      folders.add(parts.slice(0, i).join("/"));
+  }
+  const missing = [...folders]
+    .sort()
+    .filter((f) => !resolves(f) && !redirectSources.has(f));
+  return { checked: folders.size, missing };
+}
+
 // ── Self-test ────────────────────────────────────────────────────────────────
 // Exercises the pure detectors above against in-memory fixtures — no docs.json
 // on disk. Mirrors the sibling gates' `--self-test` convention: prints ✓/✗ per
@@ -328,6 +352,50 @@ function runSelfTest() {
   {
     const r = classify([]);
     assert("empty table → 0 chains, 0 cycles", r.chains.length === 0 && r.cycles.length === 0);
+  }
+
+  // 7) Folder shortcuts: a folder with a navigable page needs a page or a redirect.
+  {
+    const pages = new Set([
+      "guides/a",
+      "guides/deep/b",
+      "agent/overview",
+      "fr/guides/a",
+    ]);
+    const isPage = (slug) => pages.has(slug);
+    const bare = missingFolderShortcuts(pages, [], isPage, ["fr"]);
+    assert(
+      "folder shortcut with no redirect → reported",
+      bare.missing.join(",") === "agent,guides,guides/deep",
+    );
+    assert(
+      "enforced-locale folders skipped",
+      !bare.missing.some((f) => f.startsWith("fr")),
+    );
+    const fixed = missingFolderShortcuts(
+      pages,
+      [
+        { source: "/guides", destination: "/guides/a" },
+        { source: "/guides/deep/", destination: "/guides/deep/b" },
+        { source: "/agent/:slug*", destination: "/agent/overview" },
+      ],
+      isPage,
+      ["fr"],
+    );
+    assert(
+      "explicit redirect (trailing slash normalized) clears; wildcard does not",
+      fixed.missing.join(",") === "agent",
+    );
+    const asPageItself = missingFolderShortcuts(
+      pages,
+      [],
+      (s) => isPage(s) || s === "agent",
+      ["fr"],
+    );
+    assert(
+      "folder that is a page itself → not reported",
+      !asPageItself.missing.includes("agent"),
+    );
   }
 
   console.log(`\nself-test: ${pass}/${total} assertions passed`);
@@ -543,23 +611,48 @@ for (const [locale, navSet] of localeNav) {
   }
 }
 
-// ── Regression invariant: root → introduction ───────────────────────────────
-// Guards the "docs root opens for-agents instead of introduction" bug.
+// ── Regression invariant: root → start-here ─────────────────────────────────
+// The docs root offers both products (Mnemom Agent and the Platform) on the
+// entry page. Without this redirect Mintlify serves the first navigation tab's
+// first page, which picks a product for the reader. (It once opened For AI
+// Agents instead of the Introduction; the guard dates from that bug.)
+const ROOT_PAGE = "start-here";
 const rootRedirect = redirects.find((r) => r?.source === "/");
 if (!rootRedirect) {
   failures.push(
-    'missing root redirect: expected a redirect with source "/" and destination "/introduction" so the docs root lands on the Introduction page (Mintlify otherwise serves the first navigation tab, currently "For AI Agents")',
+    `missing root redirect: expected a redirect with source "/" and destination "/${ROOT_PAGE}" so the docs root lands on the entry page (Mintlify otherwise serves the first navigation tab's first page)`,
   );
-} else if (toSlug(rootRedirect.destination ?? "") !== "introduction") {
+} else if (toSlug(rootRedirect.destination ?? "") !== ROOT_PAGE) {
   failures.push(
-    `root redirect points at "${rootRedirect.destination}", expected "/introduction"`,
+    `root redirect points at "${rootRedirect.destination}", expected "/${ROOT_PAGE}"`,
   );
-} else if (!pages.has("introduction")) {
+} else if (!pages.has(ROOT_PAGE)) {
   failures.push(
-    'root redirect targets "/introduction" but "introduction" is not a navigable page',
+    `root redirect targets "/${ROOT_PAGE}" but "${ROOT_PAGE}" is not a navigable page`,
   );
 } else if (verbose) {
-  console.log('✓ root invariant: "/" → "/introduction" (introduction is navigable)');
+  console.log(`✓ root invariant: "/" → "/${ROOT_PAGE}" (${ROOT_PAGE} is navigable)`);
+}
+
+// ── Folder shortcuts land on purpose ─────────────────────────────────────────
+// Mintlify sends a bare folder path (/guides) to whatever page comes first in
+// the navigation, so the page a shortcut opens changes when the nav is
+// reordered. Every folder that holds a navigable page of the default language
+// must either be a page itself (<folder>.mdx or <folder>/index.mdx) or have an
+// explicit redirect whose source is exactly /<folder>.
+{
+  const { checked, missing } = missingFolderShortcuts(
+    pages,
+    redirects,
+    resolves,
+    enforcedLocales,
+  );
+  for (const folder of missing) {
+    failures.push(
+      `folder shortcut /${folder} has no redirect: add { "source": "/${folder}", "destination": "/${folder}/overview" } (or the folder's entry page) so it doesn't open whichever page is first in the navigation`,
+    );
+  }
+  if (verbose) console.log(`✓ folder shortcuts: ${checked} folder(s) checked`);
 }
 
 // ── Report ───────────────────────────────────────────────────────────────
@@ -573,6 +666,6 @@ const localeSummary = enforcedLocales.length
   ? `; locale nav/file parity OK (${enforcedLocales.join(", ")})`
   : "";
 console.log(
-  `✓ check-redirects: ${redirects.length} redirect(s) OK; root → /introduction verified; no chains/cycles${localeSummary}.`,
+  `✓ check-redirects: ${redirects.length} redirect(s) OK; root → /start-here verified; folder shortcuts explicit; no chains/cycles${localeSummary}.`,
 );
 exit(0);
