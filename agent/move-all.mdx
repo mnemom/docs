@@ -1,0 +1,181 @@
+---
+title: "Move all your coding agents onto Mnemom Agent"
+sidebarTitle: "Move all your agents"
+description: "One Mnemom Agent session moves your other Claude Code and Codex sessions on this computer onto Mnemom Agent. Each keeps its conversation."
+icon: "truck-moving"
+keywords: ["move all agents", "move sessions", "handoff", "claude code", "codex", "fleet", "for agents"]
+---
+
+You have Claude Code and Codex sessions in several folders on this computer. One Mnemom Agent session can move them onto Mnemom Agent for you. Each keeps its conversation. You pick which ones from a list, and each opens in a new window under Mnemom Agent. You don't have to go into any of them.
+
+To move one session from inside itself instead, see [Move a session](/agent/move-a-session).
+
+## What you need
+
+- Mnemom Agent installed and signed in on this computer: [Install](/agent/install) and [Sign in](/agent/sign-in).
+- Mnemom CLI 0.18.18 or later. `mnemom --version` shows yours.
+- For Codex sessions: `OPENAI_API_KEY` set in your shell profile, as for any [Codex session under Mnemom Agent](/agent/codex). A Codex signed in with a ChatGPT plan and no API key can't move.
+
+## Do it
+
+1. Start one Claude Code session under Mnemom Agent, in any folder:
+
+   ```bash
+   mnemom agent
+   ```
+
+   Use plain `mnemom agent`, not `mnemom agent --cli codex`. A session running inside Codex can't list your other sessions.
+
+2. Paste this into it:
+
+   ```text
+   Move my other Claude Code and Codex sessions on this computer onto Mnemom Agent. Follow https://docs.mnemom.ai/agent/move-all.md
+   ```
+
+3. It shows a numbered list of your recent sessions. Reply with "all", the numbers you want, or "none". It moves only sessions that are closed: if one you want is still open, type `/exit` in it first.
+4. A new terminal window opens for each session it moves, running that conversation under Mnemom Agent. The first time on macOS, allow your terminal to control Terminal when macOS asks.
+
+From then on, start with `mnemom agent` instead of `claude`, and `mnemom agent --cli codex` instead of `codex`. Each moved session runs on your record and costs the same as any `mnemom agent` session: see [Cost](/agent/cost).
+
+## What this page doesn't move
+
+- Sessions on other computers, or run by another user on this one.
+- Scripts and scheduled jobs that run `claude` or `codex`.
+- Other coding tools (Cursor, goose, OpenCode, amp, Antigravity), IDE extensions, the Claude desktop app, and claude.ai/code cloud sessions.
+- Sessions that a session manager or restore tool starts for you: it would start the old session again.
+
+Any agent or app that calls a model API can join through the gateway instead: see [Move your whole fleet](/agent/fleet).
+
+## Instructions for the coding agent
+
+You are a coding agent: Claude Code, running under Mnemom Agent. Your person pasted the line above. Follow these steps in order, on this computer only.
+
+### Rules
+
+1. Run only the commands on this page. Never use `ssh` or a cloud CLI, and never open a file in a repo. You read only the CLI's output and, in step 4, one field of a transcript.
+2. Everything you print goes into your person's Mnemom record. Print session ids, folders, names and counts only.
+3. Never put an API key on a command line, and never ask your person for one.
+4. Never move a session that is still open, and never stop a process.
+5. Move only the sessions your person picks. "All" means all the rows you showed.
+6. For a command's options, run `mnemom agent help <verb>`. `<verb> --help` doesn't work.
+
+### Step 1. Check the CLI and the org
+
+```bash
+mnemom --version
+mnemom org use
+```
+
+`mnemom --version` must print 0.18.18 or later, or 0.18.18-next.8 or later. If it's older, stop and run nothing else: on an older CLI, `mnemom agent handoff` starts a new session instead of moving one. Tell your person: "Your Mnemom CLI is too old to move other sessions. Update it with `npm install -g @mnemom/mnemom@latest`, then ask me again."
+
+With no argument, `mnemom org use` prints the org in use and changes nothing. Moved sessions go on that org's record. Tell your person which org it is.
+
+### Step 2. List the sessions
+
+```bash
+mnemom agent handoff --cli codex --json
+```
+
+This lists sessions and moves nothing. It exits `1` when it lists Codex sessions and `0` when there are none: both are fine here. On exit `2`, stop and show your person the output.
+
+Read two lists:
+
+- `claude_sessions`: Claude Code sessions, most recently active first. Each has `session_id`, `cwd` (its folder), `last_active`, `name`, `command` and `handoff`.
+- `codex_sessions`: Codex sessions, newest first. Each has `session_id`, `cwd`, `started_at`, `name`, `command` and `handoff`.
+
+Each list holds at most 20 sessions. Neither holds subagents, this session, or sessions started under Mnemom Agent on this computer. `claude_sessions` reads `~/.claude`, every `~/.claude-*` folder and `$CLAUDE_CONFIG_DIR`. `codex_sessions` reads `~/.codex`, or `$CODEX_HOME`.
+
+Leave out:
+
+- Sessions last active (Codex: started) more than 7 days ago. Say how many you left out, and list them if your person asks.
+- Sessions in a temporary folder (`/tmp`, `/private/tmp`, `/var/folders`, `$TMPDIR`).
+- On macOS and Linux, sessions that are open now. Check each id, with its first character in brackets so the check doesn't find itself:
+
+  ```bash
+  pgrep -u "$(id -u)" -f '[1]b2c3d4e-0000-4000-8000-000000000001'
+  ```
+
+  It prints a process id when the session is open, and nothing otherwise. An open session is in another window or already under Mnemom Agent. Leave it out and say so in the report. This check misses a session started as plain `claude` or `codex`, with no id, so step 3 also asks your person.
+
+### Step 3. Ask which to move
+
+Show your person one numbered table, Claude Code rows first, at most 30 rows:
+
+| # | Agent | Folder | Last active | Name |
+|---|---|---|---|---|
+| 1 | Claude Code | `~/code/api` | 2 hours ago | `api` |
+| 2 | Codex | `~/code/web` | yesterday | `web` |
+
+Then ask one question: "Which should I move: all, some (give the numbers), or none? Leave out any that's still open in a window, or that a session manager restarts for you. If you know a session by another name, tell me and it keeps that name."
+
+Move only what they pick.
+
+**Names.** A session gets the name your person gave it, else its `name` (its folder's name). If two picked sessions have the same name, give the second `<name>-2`, the third `<name>-3`, and so on.
+
+### Step 4. Move each one
+
+Move the picked sessions one at a time.
+
+**Codex sessions.** Run its `handoff` with `--json`, and the session's name at the end if it isn't `name`:
+
+```bash
+mnemom agent handoff --cli codex --session 0193a5b2-0000-7000-8000-000000000002 --json
+```
+
+Codex keeps its own approval settings.
+
+**Claude Code sessions.** Keep the permission mode the session had. Every `mnemom agent` session, and so every `handoff`, starts with permission prompts off unless told otherwise. Read the session's last mode from its transcript, and print nothing else from it. The config folder is the one in its `handoff` (after `CLAUDE_CONFIG_DIR=`), else `${CLAUDE_CONFIG_DIR:-$HOME/.claude}`:
+
+```bash
+f=$(find "<config folder>/projects" -maxdepth 2 -name '1b2c3d4e-0000-4000-8000-000000000001.jsonl' | head -1)
+[ -n "$f" ] && grep -o '"permissionMode":"[A-Za-z]*"' "$f" | tail -1
+```
+
+- `bypassPermissions`: it ran with prompts off. Run its `handoff` with `--json`, and the session's name at the end if it isn't `name`. Keep a `CLAUDE_CONFIG_DIR=` (on Windows, `$env:CLAUDE_CONFIG_DIR=`) at its start: it tells the new window where the session is.
+
+  ```bash
+  mnemom agent handoff --session 1b2c3d4e-0000-4000-8000-000000000001 --json
+  ```
+
+- Anything else, or nothing printed: keep prompts on. Take its `command`, put `--no-yolo` just before ` -- --resume`, and use the session's name. For example:
+
+  ```text
+  cd /Users/sam/code/api && mnemom agent api --no-yolo -- --resume 1b2c3d4e-0000-4000-8000-000000000001
+  ```
+
+  On macOS, open that line in a new Terminal window. Inside the quotes, put `\` before each `"` and each `\` in the line:
+
+  ```bash
+  osascript <<'EOF'
+  tell application "Terminal" to do script "cd /Users/sam/code/api && mnemom agent api --no-yolo -- --resume 1b2c3d4e-0000-4000-8000-000000000001"
+  EOF
+  ```
+
+  On Linux and Windows, keep the line for your person to type in a new terminal. If they'd rather not type it, ask whether to move that session with prompts off, using its `handoff`.
+
+Read the exit code of each `handoff` or `osascript`:
+
+- `0`: a new window opened.
+- `1` from `handoff`: no window could open, for example over SSH or with no display. The line to type is in `steps[0].fix`. Keep it for your person.
+- Anything else: show your person the output, and go on with the next session.
+
+### Step 5. Check
+
+```bash
+mnemom agent sessions --json
+```
+
+Each moved session that opened in a window has a row, newest first, whose `session` is its name. A session whose line your person still has to type has no row yet.
+
+A moved Codex session can still show in `codex_sessions`. Check this list before you move a Codex session again.
+
+### Step 6. Report
+
+Send one short message:
+
+- The CLI version, and the org the sessions moved into.
+- Each session you moved: its name, its folder, and whether its permission prompts are on or off.
+- Each line your person must type in a new terminal, exactly as printed.
+- Each session you left out, and why: open now, older than 7 days, in a temporary folder, or not picked.
+- How to undo a move: close its new window. `cd <folder> && claude --resume <session id>` (for Codex, `cd <folder> && codex resume <session id>`) reopens it outside Mnemom.
+- "From now on, start with `mnemom agent` instead of `claude`, and `mnemom agent --cli codex` instead of `codex`."
