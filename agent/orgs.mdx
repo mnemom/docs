@@ -1,0 +1,84 @@
+---
+title: "Orgs and roles"
+sidebarTitle: "Orgs and roles"
+description: "Which Mnemom Agent steps need an owner or admin of your Mnemom org, what any member can do, and which org each command uses when you have a personal org and a team org."
+icon: "users"
+keywords: ["org admin", "owner", "member", "role", "personal org", "team org", "mnemom org use", "permissions"]
+---
+
+Every Mnemom account has a personal org. You may also belong to team orgs. In each org you have one role: owner, admin, member, viewer or auditor. Some steps need an owner or admin. Check this page before you start, so you don't get halfway and find you need someone else.
+
+## Check your org and role
+
+```bash
+mnemom org list          # your orgs and your role in each; * marks the one this CLI uses
+mnemom org use <slug>    # use this org from now on, on this computer
+```
+
+You are the owner of your personal org, so you can do every step there. In a team org, your role is the one its owners gave you. See [Org Admin](/guides/org-admin) for what each role means.
+
+## Who can do what
+
+| Step | Who can do it | If you can't, ask for |
+|---|---|---|
+| Redeem a Mnemom invitation (`mnemom agent --invite`) | The person it was sent to. An invitation sent for a team org needs an owner or admin of that org. | An owner or admin of the org to redeem it. |
+| Join a team org (`mnemom org accept`) | The person invited. | An owner or admin to invite you. |
+| Run `mnemom agent` | Any member of an org where Mnemom Agent is on. | An owner or admin to turn it on for the org with an invitation, or use your personal org. |
+| Check the machine (`mnemom agent doctor`), list and switch orgs | Anyone. | |
+| Make an API key for yourself (`mnemom api-key create`) | Anyone. | |
+| Make an org API key (in the portal, or `/v1/orgs/{org_id}/api-keys`) | An owner or admin. A member can make a gateway-only key, and sees and revokes only their own keys. | An owner or admin to make the key. |
+| Link a GitHub install to the [record](/agent/record) (`mnemom record add`) | An owner or admin. A member can link only the App on their own personal GitHub account. | An owner or admin to run `mnemom record add`. |
+| Unlink a GitHub install (`mnemom record remove`), turn the record on or off | An owner or admin. | An owner or admin to do it. |
+| Turn a repo on for [contracted agents](/agent/contracted) (`mnemom agent setup contracted`), turn it off, change its settings | An owner or admin of the Mnemom org. The GitHub account that approves setup's GitHub code needs admin or maintain on the repo. | Someone with both to run setup for the repo. |
+| Label an issue `mnemom` to start a contracted job | Anyone with write access to the repo, once the repo is on. | |
+| Stop a contracted job | The person who started it, or an owner or admin. | An owner or admin to stop it. |
+| Set up the [durable agent](/agent/durable) on your own machine (`mnemom agent setup durable`, `mnemom agent host install`) | Limited during the invitation-only preview: only accounts Mnemom has turned host enrollment on for, even when durable is on for the org. | Mnemom (support@mnemom.ai). An org admin can't turn it on for you. |
+| Make a machine a runner for the whole org (`mnemom agent host enroll --scope org`, `setup contracted --runner server`) | An owner or admin. They approve the code in the browser. | An owner or admin to approve the code. |
+| Revoke a runner (`mnemom agent runner revoke`) | The person who enrolled it. | That person. |
+| Pause, end or amend a durable session | The person who started it. An owner or admin can pause the whole agent. | |
+| Change a running session's goal, budget or limits over MCP (`update_contract`) | An owner or admin. | An owner or admin to change it. |
+| Move an agent to another org (`mnemom agent move`) | An owner or admin of both orgs. | An owner or admin of both orgs. |
+| Add µ to the org | Whoever manages billing for the org, usually an owner or admin. | An owner or admin to top up. |
+
+A viewer or auditor can read but can't change anything.
+
+GitHub has its own rules on top of these. Installing the `mnemom-record` App on a GitHub org usually needs an owner of that GitHub org. Creating a larger GitHub runner needs a GitHub org admin.
+
+## Which org a command uses
+
+The CLI saves one org per computer: the one you pick with `mnemom org use`. Most commands act in that org.
+
+- **`mnemom agent`** uses the saved org. With none saved, it uses your personal org. If you signed in with only `MNEMOM_API_KEY`, it uses the key's own org.
+- **`mnemom agent setup`** (and `setup durable`, `setup contracted`) uses the saved org. With none saved, it picks your only team org, asks you to pick when you have several, or uses your personal org. It saves the org it picks.
+- **`mnemom agent --invite`** saves the org the invitation is for, when the invitation names one.
+- **`mnemom org accept`** saves the org you just joined.
+- **`mnemom record add`** links installs to the saved org. With none saved, it asks you to pick.
+- **`mnemom agent host install`** enrolls the machine into the saved org, else the org your sign-in is for. It prints the org it will join before you approve.
+
+The org you pick on the sign-in page doesn't change which org the CLI uses. Signing in again keeps the saved org. If you work in a team org, run `mnemom org use <slug>` once on each computer. Otherwise `mnemom agent` runs in your personal org.
+
+## Personal org or team org
+
+An invitation turns Mnemom Agent on for one org, not for your account everywhere.
+
+- An invitation sent to you, with no company named, turns it on for your **personal org**. If you also belong to a team org and that org is the one saved, `mnemom agent` says Mnemom Agent is not enabled for that org. Run `mnemom org use <your personal org's slug>` (shown in `mnemom org list`), or ask an owner or admin of the team org to get an invitation for it. With no org saved, `mnemom agent setup` picks your team org too, so run `mnemom org use` with your personal org's slug before setup.
+- An invitation that names a company creates a new org for it, with you as its owner.
+- An invitation sent for an existing team org can be redeemed only by an owner or admin of that org.
+
+Durable agents, contracted agents, the record, µ and API keys all belong to one org too. A durable session runs only on a host enrolled in the same org as the session. A contracted repo uses the org that set it up.
+
+## When you are refused
+
+| You see | What it means | What to do |
+|---|---|---|
+| `Mnemom Agent is not enabled for this organization` (`code_not_enabled`) | The org you're using has no invitation for Mnemom Agent. | Check `mnemom org list`. Switch to the org that has it, or ask an owner or admin of this org. |
+| `role 'member' is not permitted for this action` or `org_role_required` | The step needs an owner or admin of the org. | Ask one. `mnemom record add` names up to three to ask. |
+| `not a member of this organization` | The saved org is one you've left, or a typo in the slug. | `mnemom org list`, then `mnemom org use <slug>`. |
+| `not_entitled` from `mnemom agent host install` or `host enroll` | Host enrollment isn't turned on for your account during the preview. Signing in again won't change it. | Contact Mnemom at support@mnemom.ai. |
+| `this install is already linked to another Mnemom org` | A GitHub install belongs to one Mnemom org, and another org has it. | If you belong to that org, switch to it and run `mnemom record remove <github-org>`. Otherwise ask the GitHub org's owner which Mnemom org linked it. |
+
+## Related
+
+- [Org Admin](/guides/org-admin): the roles and what an admin runs.
+- [`mnemom org` commands](/gateway/cli#organizations)
+- [Install and run Mnemom Agent](/agent/install)
