@@ -179,10 +179,9 @@ A sealed goal (`--goal`) is one way to turn on goal alignment. The other is
 from your messages and revises it as you steer. Guardrail ceilings
 (`--max-turns`, `--budget`, `--stall`) still apply.
 
-Implicit mode is an **experimental, opt-in feature**. It is never on by
-default, on any cell, including cells where the gateway supports it. It runs
-only after you opt in. Experimental features may change or be removed in any
-release, with no deprecation period.
+Implicit mode is an **experimental, opt-in feature**. It is off by default for
+customer organizations. It runs only after you opt in. Experimental features
+may change or be removed in any release, with no deprecation period.
 
 To opt in, turn on the experimental feature:
 
@@ -267,6 +266,30 @@ top-up completes. An accepted invitation credits your starter µ automatically.
 | Agent | a governed `agent-<you>` agent, claimed into your org before the first session | `--agent <slug\|id>`, `config set agent`, `config set agent_id` |
 | Sign-in | Anthropic API key, unless you pick another option on first launch | `--auth`, `config set auth` |
 | Key source | env → saved store → prompt | `config set key_source` |
+| Context folding | **On**. The gateway folds older turns so a long session keeps fitting the context window. See [Context folding](#context-folding) | `--no-context` (per launch), `config set context false` |
+| Compaction intercept | **On**. The gateway answers Claude Code's compaction from its fold. See [Compaction intercept](#compaction-intercept) | `--no-compaction-intercept` (per launch), `config set compaction_intercept false`, `MNEMOM_AGENT_COMPACTION_INTERCEPT=0` |
+| 1M context window | **On** when the launch names an Opus or Sonnet model with no window suffix (from `--model`, `config set model`, `ANTHROPIC_MODEL` or Claude Code's settings): the launcher adds `[1m]` to the model and says so | `CLAUDE_CODE_DISABLE_1M_CONTEXT=1`, or pass the model to Claude Code as `-- --model <id>` |
+| Context-hint flag | **On**. The launcher turns on Claude Code's context-hint feature flag in its config file (`~/.claude.json`, if it exists) and sets `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` for the session | `--no-context-hint` (per launch) |
+| Commit trailer | **On**. Commits Claude Code makes carry a `Mnemom-Conversation: <id>` trailer, and the session's commits are reported to your [Mnemom record](/agent/record) | `MNEMOM_AGENT_COMMIT_REPORT=off` |
+| Tool search | **On**. The launcher sets `ENABLE_TOOL_SEARCH=true`, because Claude Code turns tool search off behind a gateway and would otherwise send every tool definition on every request | Set `ENABLE_TOOL_SEARCH` yourself (for example `ENABLE_TOOL_SEARCH=false`); a value you set is kept |
+| Auto-compact | **Forced on** for the session if you turned Claude Code's auto-compact off. See [Auto-compact](#auto-compact) | `--allow-autocompact-off`, `MNEMOM_AGENT_ALLOW_AUTOCOMPACT_OFF=1` |
+
+The context-hint flag, commit trailer, tool search, 1M window and auto-compact rows
+apply when the coding-agent CLI is Claude Code. `mnemom agent --dry-run` prints
+the resolved launch plan without starting anything.
+
+<Note>
+The `observe`, `nudge` and `enforce` modes on your agent's alignment and
+protection cards are a different setting from the CLI's `--mode`. The card
+modes decide what the integrity and Safe House checks do with a finding:
+`observe` records it and changes nothing in the session, `nudge` adds an
+advisory to the agent's next turn, and `enforce` blocks in the same turn (see
+[Default cards](#default-cards) and [Enforcement](/gateway/enforcement)).
+`--mode nudge|enforce` is a field of a sealed goal contract and needs `--goal`
+(see [Ceilings: nudge vs enforce](#ceilings-nudge-vs-enforce)). A card in
+`observe` does not mean plain Claude Code: every default in the table above
+still applies.
+</Note>
 
 A launch always uses one Mnemom deployment end to end: the gateway must belong to
 the same deployment the CLI signs in to and reads your agents and sessions from.
@@ -305,7 +328,7 @@ mnemom agent config path                 # print the file path
 | `launch` | Launch shape — `terminal` |
 | `auth` | How Claude Code signs in to Anthropic: `api-key` (default) or `subscription`. See [Sign-in options](/agent/sign-in) |
 | `key_source` | Where to source the Anthropic key (`env`\|`store`\|`prompt`) |
-| `goal_mode` | What a launch with no `--goal`/`--implicit`/`--no-implicit` does — `implicit` or `off`. Ignored until you opt in to the experimental `implicit` feature, so implicit mode is never on by default. After you opt in, an unset value means `implicit`; set `off` to use implicit mode only with `--implicit` |
+| `goal_mode` | What a launch with no `--goal`/`--implicit`/`--no-implicit` does — `implicit` or `off`. Ignored until you opt in to the experimental `implicit` feature, so a customer launch never turns implicit mode on by default. After you opt in, an unset value means `implicit`; set `off` to use implicit mode only with `--implicit` |
 | `context` | Context folding default — `true`/`false` (default `true`; also settable per-launch with `--context`/`--no-context`) |
 | `context_profile` | How the gateway folds context — `balanced`, `aggressive`, `adaptive` or `off`; unset means the gateway's own default (also `--context-profile`, `MNEMOM_AGENT_CONTEXT_PROFILE`) |
 | `compaction_intercept` | The [compaction intercept](#compaction-intercept) — `true`/`false` (default `true`; also `--compaction-intercept`/`--no-compaction-intercept`, `MNEMOM_AGENT_COMPACTION_INTERCEPT`) |
