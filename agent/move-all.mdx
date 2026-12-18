@@ -108,7 +108,7 @@ If `perl` isn't there, print no lines from processes, crontabs, jobs or scripts 
 
    Give counts for the rest. If a list holds 20, say older sessions may exist that it didn't show. `running: true` means it's open now: keep it in the table, marked "open: close it first". `running: null` means the machine can't tell (Windows): mark it "close it first if it's open".
 3. **Scheduled jobs.** `crontab -l | mask`. `ls ~/Library/LaunchAgents`, and for each one: `plutil -extract ProgramArguments json -o - <plist> | mask` (never `EnvironmentVariables`). `systemctl --user list-units --type=service,timer --all --no-pager`, then `systemctl --user cat <unit> | grep -E '^Exec' | mask`. When a job runs a script, follow it one level in: `grep -nE '\b(claude|codex)\b' <script> | mask`. Note the repo the script is in, if any (`git -C <script folder> rev-parse --show-toplevel`). Self-hosted GitHub runners: `ls -d ~/actions-runner*`. Root jobs and `/Library/LaunchDaemons`: names only, "system".
-4. **Repos.** The folders from 1 to 3, plus `find ~ -maxdepth 4 -type d -name .git -prune` with the skips above. Keep one repo per `git remote get-url origin`. Skip worktrees (`.git` is a file) and other copies. In each repo, tracked files only, with `-c core.fsmonitor=false`:
+4. **Repos.** The folders from 1 to 3, plus `find ~ -maxdepth 4 -type d -name .git -prune` with the skips above. Keep one repo per `git remote get-url origin | mask`. Skip worktrees (`.git` is a file) and other copies. In each repo, tracked files only, with `-c core.fsmonitor=false`:
 
    ```bash
    git -c core.fsmonitor=false -C <repo> grep -lE 'api\.anthropic\.com|api\.openai\.com|@anthropic-ai/sdk|claude-agent-sdk|claude_agent_sdk|^\s*(from|import) (anthropic|openai)'
@@ -134,11 +134,11 @@ Show one table per machine, at most 30 rows, the rest as counts by kind. Each ro
 
 For a Claude Code session, "before" is `permission_mode` (`bypassPermissions` is "off", anything else or `null` is "on"), and "after" is `permission_mode_after` (`bypassPermissions` is "off", `prompts` is "on"). For a job, "before" is "off" when its line has `--dangerously-skip-permissions`.
 
-Then ask one question: "Move all of these, some (give the numbers), or none? Each one I move sends its model calls through the Mnemom gateway, and its use is billed to your org. Items X and Y would be draft pull requests from your GitHub account, to repos owned by A and B: say if any of those aren't yours. Close any open session before I move it." Put in the real item numbers and repo owners. Move only what they pick.
+Then ask one question: "Move all of these, some (give the numbers), or none? Each one I move sends its model calls through the Mnemom gateway, and its use is billed to your org. Items X and Y would be draft pull requests from your GitHub account, to repos owned by A and B: which of those owners are yours? Close any open session before I move it." Put in the real item numbers and repo owners. Move only what they pick.
 
 ### Step 4. Move
 
-**Sessions.** Pass no name: `handoff` keeps the session's name and picks a free one if it's taken. Use the person's name only if they gave one. For a session found under another `HOME` or `CLAUDE_CONFIG_DIR` in step 2, set the same one in front.
+**Sessions.** Check that each `session_id` is a UUID before you use it, and skip any that isn't. Pass no name: `handoff` keeps the session's name and picks a free one if it's taken. Use the person's name only if they gave one. For a session found under another `HOME` or `CLAUDE_CONFIG_DIR` in step 2, set the same one in front.
 
 ```bash
 mnemom agent handoff --session <session_id> --json
@@ -151,7 +151,7 @@ mnemom agent handoff --cli codex --session <session_id> --json
 - `code: "session_running"`: still open. Report "open: close it first", with `steps[0].fix` to run after. Never stop it.
 - `code: "name_in_use"`: the name your person gave is taken. Use the free name in `steps[0].fix`, or ask them.
 - `state: "needs"` and `home` set: it's another user's. Report "another user's: run as them", with `steps[0].fix`.
-- `state: "needs"` otherwise: no window could open, over SSH or with no display. `steps[0].fix` is the line to run on that machine. Before you run it anywhere, check that `<session_id>` is a UUID and that the line is exactly `cd <folder> && ` followed by `mnemom agent`, with only a `CLAUDE_CONFIG_DIR=` or `CODEX_HOME=` setting between them, where `<folder>` is the entry's `cwd`, single-quoted if it has anything but letters, digits and `._/-`. The line must be one line, with no newline in it, end with `<session_id>`, and hold no other `;`, `&&`, `|`, backtick or `$(`. If not, report it and run nothing. If its user runs tmux (`tmux ls` works), write the line to a file there and start it in a tmux window. `<name>` is the entry's `name`, which is only lowercase letters, digits and `-`; if it isn't, report the line instead. Through a route other than ssh, send the same two commands its way:
+- `state: "needs"` otherwise: no window could open, over SSH or with no display. `steps[0].fix` is the line to run on that machine. Before you run it anywhere, check that the line is one line, is `cd <folder> && ` followed by `mnemom agent` (with only a `CLAUDE_CONFIG_DIR=` or `CODEX_HOME=` setting between them), ends with `<session_id>`, and that every other character in it is a letter, a digit, a space or one of `._/-=:`. If not, don't run it: report it for your person to type. If its user runs tmux (`tmux ls` works), write the line to a file there and start it in a tmux window. `<name>` is the entry's `name`, which is only lowercase letters, digits and `-`; if it isn't, report the line instead. Through a route other than ssh, send the same two commands its way:
 
   ```bash
   ssh <alias> 'umask 077; mkdir -p ~/.mnemom/move; cat > ~/.mnemom/move/<session_id>.sh' <<'EOF'
@@ -165,11 +165,11 @@ mnemom agent handoff --cli codex --session <session_id> --json
 
 **Names.** A job or code item gets `<machine>-<repo or folder>-<kind>`, lowercase letters, digits and `-` only, for example `studio-ops-triage`. Use the same name on every run of a job.
 
-**Scheduled jobs.** Never edit the job or the script on the machine. Write the change, keeping every argument: `claude <args>` becomes `<mnemom> agent <name> --no-yolo -- <args>`, with `--no-yolo` left out only when `<args>` has `--dangerously-skip-permissions`. `codex exec <args>` becomes `<mnemom> agent <name> --cli codex -- exec <args>`. `<mnemom>` is the full path from `command -v mnemom` in a login shell. Take the arguments from the script file itself, never from masked output. Each run is a fresh session. If the script is in a repo, the change goes in that repo's draft pull request. If not, report the line to change, before and after, for your person.
+**Scheduled jobs.** Never edit the job or the script on the machine, and never print a job's line unmasked. The change is a substitution that keeps every argument: `claude` becomes `<mnemom> agent <name> --no-yolo --`, with `--no-yolo` left out only when the line has `--dangerously-skip-permissions`, and `codex exec` becomes `<mnemom> agent <name> --cli codex -- exec`. `<mnemom>` is the full path from `command -v mnemom` in a login shell. Each run is a fresh session. If the script is in a repo, make the substitution in your worktree copy of that file, for its draft pull request. If not, report the file, the line number and the substitution for your person to make.
 
 **Code that calls a model API, CI and containers.** In a repo, the change goes in that repo's draft pull request: base URL `https://gateway.mnemom.ai/anthropic` (Anthropic SDK) or `https://gateway.mnemom.ai/openai/v1` (OpenAI SDK), and the header `x-mnemom-agent: <name>`. For Agent SDK apps, set `ANTHROPIC_BASE_URL` and `ANTHROPIC_CUSTOM_HEADERS` in the app's environment. Leave code that is already on Bedrock, Vertex, LiteLLM or another proxy ("governed elsewhere"). For a container, change its Dockerfile or compose file the same way.
 
-**Draft pull requests.** One per repo, by remote, holding every change for that repo, to the repo that owns the file. Only repos whose remote is under an account or org your person didn't disown in step 3: a clone of someone else's project gets no pull request. Work in a new worktree off the default branch:
+**Draft pull requests.** One per repo, by remote, holding every change for that repo, to the repo that owns the file. Only repos whose remote is under an account or org your person confirmed as theirs in step 3: a clone of someone else's project gets no pull request. Work in a new worktree off the default branch:
 
 ```bash
 git -c core.hooksPath=/dev/null -C <repo> fetch origin
