@@ -325,11 +325,11 @@ function selfTest() {
   const has = (r, code) => r.errors.some((e) => e.code === code);
 
   // A small navigable page universe shared by the fixtures.
-  const navSlugs = new Set(["introduction", "guides/setup", "for-agents/index"]);
+  const navSlugs = new Set(["introduction", "guides/setup", "agent/for-agents"]);
   const pageTitles = {
     introduction: "Introduction",
     "guides/setup": "Setup",
-    "for-agents/index": "For AI Agents",
+    "agent/for-agents": "For AI Agents",
   };
   const docsEntry = (slug, title) => ({
     source_id: `docs:${slug}`,
@@ -414,8 +414,8 @@ function selfTest() {
   assert("non-object manifest → hard fail", !checkCorpus({ manifest: [], navSlugs, pageTitles }).ok);
 
   // 12) index-form slug reconciles and normalizes its URL to /for-agents.
-  const idxEntry = cleanManifest().sources.find((e) => e.source_id === "docs:for-agents/index");
-  assert("index-form docs entry url normalizes to /for-agents", idxEntry.url === "https://docs.mnemom.ai/for-agents");
+  const idxEntry = cleanManifest().sources.find((e) => e.source_id === "docs:agent/for-agents");
+  assert("index-form docs entry url normalizes to /for-agents", idxEntry.url === "https://docs.mnemom.ai/agent/for-agents");
 
   console.log(`\nself-test: ${pass}/${pass + fail} assertions passed`);
   return fail === 0;

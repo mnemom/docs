@@ -21,7 +21,7 @@
  *
  * Flags:
  *   --agents-txt <path>   Path to agents.txt (default: <repo-root>/agents.txt)
- *   --for-agents <path>   Path to for-agents/index.mdx (default: <repo-root>/for-agents/index.mdx)
+ *   --for-agents <path>   Path to for-agents/index.mdx (default: <repo-root>/guides/platform-for-agents.mdx)
  *   --self-test           Run in-memory fixture tests, no disk reads
  *
  * Advisory (MNE-414): if the "## Machine-readable anchors" heading is renamed or removed,
@@ -39,7 +39,7 @@ const args = argv.slice(2);
 let selfTest = false;
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 let agentsTxtPath = resolve(repoRoot, 'agents.txt');
-let forAgentsPath = resolve(repoRoot, 'for-agents/index.mdx');
+let forAgentsPath = resolve(repoRoot, 'guides/platform-for-agents.mdx');
 
 for (let i = 0; i < args.length; i++) {
   if (args[i] === '--self-test') {
