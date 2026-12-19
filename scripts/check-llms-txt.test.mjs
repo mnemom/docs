@@ -10,3 +10,8 @@ test('each missing entry is reported', () => {
   }
 });
 test('missing page reported', () => assert.equal(check(full, () => false).length, 5));
+test('dropping a generated-index link is reported', () => {
+  const gen = '- [P](https://docs.mnemom.ai/_llms/en/platform.txt): x\n';
+  assert.equal(check(full, () => true, gen).length, 1);
+  assert.deepEqual(check(full + '\n' + gen, () => true, gen), []);
+});

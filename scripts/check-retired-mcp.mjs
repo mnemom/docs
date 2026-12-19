@@ -23,12 +23,16 @@ const TOOLS = [
   "put_alignment_by_agent", "get_protection_by_agent", "put_protection_by_agent",
 ];
 const RULES = [
-  { id: "retired-endpoint", re: /api\.mnemom\.ai\/mcp/i, unless: /retir/i,
+  { id: "retired-endpoint", re: /api\.mnemom\.ai\/mcp/i, unless: /retir|moving|moviendo|déménagement/i,
     msg: "api.mnemom.ai/mcp is retired; do not present it as a server to add" },
+  { id: "live-state-claim", re: /answers only a notice|now answers a notice|exposes no tools|no longer serves tools|ya no (?:sirve|expone)|ne répond plus qu/i,
+    msg: "claims the live state of api.mnemom.ai/mcp; say it is moving, not that it already stopped" },
   { id: "tool-count", re: /\b\d{2,}\s+(?:read-only\s+)?tools\b/i,
     msg: "hard-coded tool count" },
   { id: "retired-tool", re: new RegExp("`(?:" + TOOLS.join("|") + ")`"),
     msg: "names a retired control-plane MCP tool" },
+  { id: "skills-repo-link", re: /github\.com\/mnemom\/skills/i,
+    msg: "mnemom/skills is not public yet; do not link it until it exists" },
   { id: "plugin", re: /\bMnemom plugin\b|\/plugin (?:install|marketplace)/i,
     msg: "refers to the removed Claude plugin" },
 ];

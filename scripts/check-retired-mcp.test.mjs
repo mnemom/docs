@@ -19,3 +19,12 @@ test("flags retired tool names", () => {
 test("the docs MCP stays allowed", () => {
   assert.deepEqual(scanText("claude mcp add --transport http mnemom-docs https://docs.mnemom.ai/mcp"), []);
 });
+test("flags a claim about the live state of the control-plane MCP", () => {
+  assert.equal(scanText("It now answers only a notice and exposes no tools.")[0].rule, "live-state-claim");
+});
+test("allows the endpoint named with 'is moving'", () => {
+  assert.deepEqual(scanText("The control-plane MCP at `api.mnemom.ai/mcp` is moving; use the CLI."), []);
+});
+test("flags a link to the not-yet-public skills repo", () => {
+  assert.equal(scanText("[skill](https://github.com/mnemom/skills)")[0].rule, "skills-repo-link");
+});
