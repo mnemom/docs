@@ -1,6 +1,6 @@
 ---
 title: "Hand an issue to the contracted agent"
-description: "Label a GitHub issue mnemom, write it so it seals on the first try, set limits in a mnemom block or over MCP, and steer the pull request the agent opens with reviews, comments and CI."
+description: "Label a GitHub issue mnemom, write it so it seals on the first try, set limits in a mnemom block, and steer the pull request the agent opens with reviews, comments and CI."
 sidebarTitle: "Contracted agent issues"
 icon: "list-check"
 ---
@@ -53,6 +53,7 @@ Tips:
 - Be specific. "Fix the login bug" is sent back. "`POST /login` returns 500 when the email has a plus sign; it must return 200" is not.
 - One job per issue. Split a large change into several issues.
 - Name the tests. If a test must be added, say where.
+- Write against the base branch. The agent sees only the branch it starts from (your default branch, or the [`Base:` line](#pick-the-base-branch)), not your local checkout. An issue that names a file or function that exists only on an unpushed or other branch blocks the job.
 - Put limits in a [`mnemom` block](#set-limits-with-a-mnemom-block), not in prose. Prose limits are not enforced.
 
 ## Pick the base branch
@@ -153,57 +154,21 @@ time_limit: 2h
 
 If you only want the label and not the template file, add the `mnemom` label by hand when you open the issue.
 
-## Do the same over MCP
+## When the agent blocks
 
-The Mnemom MCP server's `seal_contracts` tool submits the same request without a GitHub issue. It takes a batch of 1 to 50 contracts for one repo. Your MCP client sends your GitHub token as the `X-GitHub-Token` header, and Mnemom checks your write access to the repo with it. The token is never a tool argument.
+Sometimes the agent finds it cannot do the sealed work as written: the issue asks for something the code doesn't have, or two requirements conflict. It then stops before committing anything, and the job is parked as blocked. Mnemom posts one comment on the issue saying what the agent found. There is no pull request.
 
-Each contract carries the same limits as structured fields:
+To resume the job, a person with write access edits the issue's title or body so the terms change. Mnemom reseals the issue from the new text, posts one comment with the new contract version, and the job continues from the new contract.
 
-| Field | Meaning | Matches the block's |
-|---|---|---|
-| `budget_usd` | Spend ceiling in US dollars, greater than 0. | `budget_usd` |
-| `max_turns` | Turn ceiling, greater than 0. | `max_turns` |
-| `time_limit_s` | Time ceiling in **seconds**, greater than 0. `2h` is `7200`. | `time_limit` |
-
-Set `source` to `"mcp"`. Put the goal in `statement`, the acceptance items in `requirements`, and the scope in `allowed_paths` and `forbidden_paths`. Pass the request as you wrote it in `request` (`title` and `body`): the check compares the contract with it.
-
-```json
-{
-  "org_id": "org_...",
-  "repo": "acme/web",
-  "source": "mcp",
-  "contracts": [
-    {
-      "request": {
-        "title": "Accept plus signs in login emails",
-        "body": "POST /login returns 500 when the email has a plus sign. It must return 200."
-      },
-      "contract": {
-        "statement": "POST /login accepts emails that contain a plus sign and returns 200 for valid credentials.",
-        "requirements": [
-          "A test in tests/auth/login.test.ts covers an email with a plus sign.",
-          "npm test passes."
-        ],
-        "allowed_paths": ["src/auth/**", "tests/auth/**"],
-        "forbidden_paths": ["migrations/**"],
-        "budget_usd": 5,
-        "max_turns": 80,
-        "time_limit_s": 7200
-      }
-    }
-  ]
-}
-```
-
-`seal_contracts` answers at once with an `intake_id` and the status `judging`. Call `get_contract_intake` until the status changes:
-
-| Status | Meaning |
+| What you do | Does it resume the job? |
 |---|---|
-| `send_back` | Something is missing. It lists what, per contract. Nothing was sealed. Fix the contracts and submit again. |
-| `accepted` | Every contract was sealed. It returns one seal per contract, in order, with its sha256. Commit each contract's text to `.mnemom/contracts/<contract_sha256>.json` in the repo. |
-| `unavailable` | Nothing was sealed. Submit again later. |
+| A person with write access edits the title or body and changes the terms | Yes |
+| A reply on the issue | No |
+| Removing and re-adding the `mnemom` label | No |
+| An edit by a bot, or by someone without write access | No |
+| An edit that leaves the contract unchanged, or makes it too long | No. Mnemom posts one comment saying why. |
 
-The tool descriptions in your MCP client name every field, so an agent can discover them without this page.
+You can also close the blocked issue and file a new one with the `mnemom` label. The new issue is sealed as a new contract.
 
 ## After the pull request opens
 
@@ -278,17 +243,17 @@ The model the job started on stays the same for the whole job. A change to the r
 
 To end a job before its pull request is merged or closed, stop it. The agent stops at once and is not woken again. The pull request stays open; close it yourself if you no longer want it.
 
-The job's sealer can stop it, and so can an owner or admin of the Mnemom org. Over MCP, `get_jobs` lists the org's jobs, and its `can_act` field says whether you may stop each one. Then call `stop_job` with the org, the job id and a one-line reason:
+The job's sealer can stop it, and so can an owner or admin of the Mnemom org. Send the org, the job id and a one-line reason:
 
 ```json
 {
   "org_id": "org_...",
-  "job_id": "<job id from get_jobs>",
+  "job_id": "<job id>",
   "reason": "Superseded by a manual fix."
 }
 ```
 
-Over the API, send the same `reason` to `POST /v1/orgs/{org_id}/door2/jobs/{job_id}/stop`.
+Send the `reason` to `POST /v1/orgs/{org_id}/door2/jobs/{job_id}/stop`.
 
 | Answer | Meaning |
 |---|---|
