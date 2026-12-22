@@ -51,6 +51,10 @@
  *      compared with it (ids, row order, name, provider, supported, lifecycle).
  *      Drift FAILS, except on a pull request (GITHUB_EVENT_NAME=pull_request),
  *      where it is a warning: the gateway change ships before the docs change.
+ *      On a pull request, drift still FAILS when a page claims an id the
+ *      snapshot does not list as supported (follow-up to docs#824): the
+ *      offline fallback would reject that claim, and the push run on main
+ *      would go red once it merged.
  *      `--write-snapshot` regenerates the snapshot from the live registry.
  *
  * Sibling to check-path-references.mjs / check-redirects.mjs; same contract:
@@ -494,6 +498,25 @@ export function diffSnapshot(snapshotModels, liveModels) {
   return { ok: problems.length === 0, problems };
 }
 
+// Page claims the snapshot cannot back (follow-up to docs#824). Drift alone is a
+// warning on a pull request because the gateway ships first, but a claim on an id
+// the snapshot does not list as supported is one the offline fallback rejects as
+// unknown. docs#823 added such claims on a PR, merged on the warning, and turned
+// the push run on main red. `pages` is checkModelCoverage's `pages`.
+// Returns [{ id, files }], sorted by id.
+export function claimsMissingFromSnapshot(pages, snapshotModels, now = new Date()) {
+  const { supportedIds } = buildRegistryIndex(snapshotModels, now);
+  const byId = new Map();
+  for (const p of pages) {
+    for (const id of p.claimedIds) {
+      if (supportedIds.has(id)) continue;
+      if (!byId.has(id)) byId.set(id, []);
+      byId.get(id).push(p.file);
+    }
+  }
+  return [...byId.keys()].sort().map((id) => ({ id, files: byId.get(id) }));
+}
+
 // ── Self-test ────────────────────────────────────────────────────────────────
 async function selfTest() {
   let pass = 0;
@@ -829,6 +852,23 @@ async function selfTest() {
   const written = JSON.parse(serializeSnapshot(liveRows));
   assert("serializeSnapshot output parses back with no drift", diffSnapshot(written.models, liveRows).ok && typeof written._note === "string");
 
+  // 18) Claims the snapshot cannot back (follow-up to docs#824). A claim on an
+  //     id the snapshot lacks, or lists as unsupported, is reported per id with
+  //     every page that claims it; a claim the snapshot backs is not.
+  const claimPages = [
+    { file: "a.mdx", claimedIds: new Set(["gpt-6-astra", "gpt-6.2-astra"]) },
+    { file: "b.mdx", claimedIds: new Set(["gpt-6.2-astra", "gemini-3-pro"]) },
+  ];
+  const unsupportedRow = { id: "gemini-3-pro", name: "Gemini 3 Pro", provider: "gemini", supported: false };
+  const unbacked = claimsMissingFromSnapshot(claimPages, [...snapRows.slice(1), unsupportedRow]);
+  assert(
+    "claim on an id missing from the snapshot → reported with every claiming page",
+    unbacked.some((c) => c.id === "gpt-6.2-astra" && c.files.join(",") === "a.mdx,b.mdx"),
+  );
+  assert("claim on an id the snapshot lists as unsupported → reported", unbacked.some((c) => c.id === "gemini-3-pro"));
+  assert("claim the snapshot backs → not reported", !unbacked.some((c) => c.id === "gpt-6-astra"));
+  assert("snapshot backing every claim → nothing reported", claimsMissingFromSnapshot([claimPages[0]], snapRows).length === 0);
+
   console.log(`\nself-test: ${pass}/${pass + fail} assertions passed`);
   return fail === 0;
 }
@@ -859,6 +899,8 @@ function printHelp() {
       "When the live registry loads, the committed snapshot is compared with it.",
       "Drift fails the run, except under GITHUB_EVENT_NAME=pull_request, where it",
       "is a warning: the gateway change and the docs change land separately.",
+      "On a pull request, drift still fails when a page claims an id the snapshot",
+      "does not list as supported.",
       "",
       "Exits 0 clean; 1 on unknown claim / disagreement / missing sentinel region /",
       "snapshot drift / registry hard-failure / self-test failure; 2 on bad CLI usage.",
@@ -987,8 +1029,10 @@ async function main() {
   let snapshotDrift = false;
   if (registry.source === "live") {
     const snapshotFile = DEFAULT_SNAPSHOT();
-    const drift = existsSync(snapshotFile)
-      ? diffSnapshot(parseModels(readFileSync(snapshotFile, "utf8"), snapshotFile), registry.models)
+    const snapshotExists = existsSync(snapshotFile);
+    const snapshotModels = snapshotExists ? parseModels(readFileSync(snapshotFile, "utf8"), snapshotFile) : [];
+    const drift = snapshotExists
+      ? diffSnapshot(snapshotModels, registry.models)
       : { ok: false, problems: [`${snapshotFile} does not exist`] };
     if (drift.ok) {
       console.log("  scripts/model-registry-snapshot.json: matches the live registry");
@@ -999,8 +1043,15 @@ async function main() {
       for (const p of drift.problems) {
         console.error(`::${level} file=scripts/model-registry-snapshot.json::${p}`);
       }
+      // A page claim the snapshot cannot back fails even on a pull request.
+      const unbacked = claimsMissingFromSnapshot(result.pages, snapshotModels);
+      for (const c of unbacked) {
+        console.error(
+          `::error file=scripts/model-registry-snapshot.json::${c.id}: claimed as supported by [${c.files.join(", ")}], not supported in the snapshot`,
+        );
+      }
       console.error("  Regenerate it: node scripts/check-model-coverage.mjs --write-snapshot");
-      snapshotDrift = !onPr;
+      snapshotDrift = !onPr || unbacked.length > 0;
     }
   } else {
     console.log(`  scripts/model-registry-snapshot.json: not compared (registry source: ${registry.source})`);
