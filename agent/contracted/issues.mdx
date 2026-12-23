@@ -179,6 +179,47 @@ To resume the job, a person with write access edits the issue's title or body so
 
 You can also close the blocked issue and file a new one with the `mnemom` label. The new issue is sealed as a new contract.
 
+## See why a job is waiting
+
+`mnemom agent sessions` lists the jobs your login can see. Under each waiting job, a `why:` line says what it waits for. `mnemom agent show <job>` prints the same line for one job.
+
+```bash
+mnemom login
+mnemom experimental enable durable   # once. Without it the list shows only sessions started on this machine
+mnemom agent sessions
+```
+
+A job is in one of four states:
+
+| State | Meaning |
+|---|---|
+| `running` | A runner is working on the job. |
+| `waiting` | The job waits for a runner, for something on its pull request, or for you. The `why:` line says which. |
+| `stopped` | The job is paused or suspended and does not go on by itself. |
+| `ended` | The job is over. See [When the job ends](#when-the-job-ends). |
+
+A job that has started and now waits is called parked. What the `why:` line says, and what to do:
+
+| `why:` line | What the job waits for | What you do |
+|---|---|---|
+| `no runner is enrolled for <repo> …` | A [server runner](/agent/contracted#server). None is enrolled that your login can see. | Run the command on the `fix:` line. |
+| `waiting for a server runner to claim it …` | An enrolled server runner to take the job. | Keep `mnemom agent run --watch` running on that machine. |
+| `parked on CI on its PR …` | Something to act on after its last push. The line stays the same once CI passes, because a passing check does not wake the agent. | If CI has passed, review the pull request. A failed check [wakes the agent](#what-wakes-the-agent). |
+| `parked on a review of its PR …` | A person. The agent's last wake needed no new commit. | Review or merge the pull request, or steer the agent with an `@mnemom-record` comment. |
+| `parked (blocked): …` | A changed contract. The agent can't do the work as written. | Edit the issue. See [When the agent blocks](#when-the-agent-blocks). |
+| `parked (limit): …` | A higher budget, turn limit or time limit. The line names the one the job reached. | See [When a job reaches a sealed limit](#when-a-job-reaches-a-sealed-limit). |
+| `unknown (…)` | Not known. The text in brackets says why. A job on the Mnemom-hosted runner can show this until it starts. | Run the command again in a few minutes. |
+
+With `--json`, the same text is in `waiting_reason`.
+
+### When a job reaches a sealed limit
+
+`budget_usd`, `max_turns` and `time_limit` are sealed into the contract, so a job that reaches one parks. The commits it made are kept on its branch. Changes it had not committed are not.
+
+Editing the `mnemom` block in the issue does not raise the limit of a job that has already reached it. To go on with more room, [stop the job](#stop-a-job) and open a new issue with higher limits.
+
+This is not the [iteration limit](#the-iteration-limit), which counts wakes on the pull request. You raise that one with a comment.
+
 ## After the pull request opens
 
 The job does not end when the pull request opens. The agent waits on the pull request and wakes when there is something to act on.
