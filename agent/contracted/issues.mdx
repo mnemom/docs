@@ -207,7 +207,7 @@ A job that has started and now waits is called parked. What the `why:` line says
 | `parked on CI on its PR …` | Something to act on after its last push. The line stays the same once CI passes, because a passing check does not wake the agent. | If CI has passed, review the pull request. A failed check [wakes the agent](#what-wakes-the-agent). |
 | `parked on a review of its PR …` | A person. The agent's last wake needed no new commit. | Review or merge the pull request, or steer the agent with an `@mnemom-record` comment. |
 | `parked (blocked): …` | A changed contract. The agent can't do the work as written. | Edit the issue. See [When the agent blocks](#when-the-agent-blocks). |
-| `parked (limit): …` | A higher budget, turn limit or time limit. The line names the one the job reached. | See [When a job reaches a sealed limit](#when-a-job-reaches-a-sealed-limit). |
+| `parked (limit): …` | A higher budget, turn limit or time limit. The line names the one the job reached. | Reseal the contract with a higher limit. See [When a job reaches a sealed limit](#when-a-job-reaches-a-sealed-limit). |
 | `unknown (…)` | Not known. The text in brackets says why. A job on the Mnemom-hosted runner can show this until it starts. | Run the command again in a few minutes. |
 
 With `--json`, the same text is in `waiting_reason`.
@@ -216,7 +216,45 @@ With `--json`, the same text is in `waiting_reason`.
 
 `budget_usd`, `max_turns` and `time_limit` are sealed into the contract, so a job that reaches one parks. The commits it made are kept on its branch. Changes it had not committed are not.
 
-Editing the `mnemom` block in the issue does not raise the limit of a job that has already reached it. To go on with more room, [stop the job](#stop-a-job) and open a new issue with higher limits.
+To go on, reseal the contract with a higher limit. The job resumes in the same session, from the commits it has made. A job that shows `stopped` because it spent its budget resumes the same way.
+
+Editing the `mnemom` block in the issue does not raise the limit of a job that has already reached it. Send the new contract to the API instead:
+
+```bash
+curl -X POST https://api.mnemom.ai/v1/orgs/{org_id}/contract-step/seals/{job_id}/reseal \
+  -H "X-Mnemom-Api-Key: <key>" \
+  -H "X-GitHub-Token: <your GitHub token>" \
+  -H "Idempotency-Key: raise-budget-1" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "reason": "owner_update",
+    "contract": {
+      "statement": "acme/web#42: Add a health check\n\n<the issue body, without the mnemom block>",
+      "budget_usd": 10,
+      "max_turns": 160,
+      "time_limit_s": 14400
+    }
+  }'
+```
+
+- **Send the whole contract, not only the limit you raise.** It replaces the old one. A limit you leave out is removed, so the job then runs without it.
+- `statement` is the repo and issue number, the issue title, a blank line, then the issue body without the `mnemom` block.
+- `time_limit_s` is in seconds. The other two keys are the same as in the `mnemom` block.
+- Each limit covers the whole job, including what it has already used. Set it above that.
+- You must be an owner, admin or member of the Mnemom org, and the GitHub token must be your own, with write access to the repo.
+- Use a new `Idempotency-Key` for each change, at most 200 characters. Use the same one to retry.
+
+In the answer, `job.applied` is `true` when the job has the new contract. When it is `false`, `job.reason` says why:
+
+| `job.reason` | Meaning |
+|---|---|
+| `already` | The job already runs this contract. |
+| `ended` | The job is over. Open a new issue. |
+| `no_session` | The job has not started. It starts with the new contract. |
+| `unavailable` or `conflict` | The job was not changed. Send the same contract again. |
+| `uncommittable` | The job cannot take this contract. [Stop the job](#stop-a-job) and open a new issue with higher limits. |
+
+For a [Codex or Gemini](/agent/contracted/codex-and-gemini) job, don't reseal this way. Its contract also names the agent and model, and a contract without them drops both. [Stop the job](#stop-a-job) and open a new issue with higher limits instead.
 
 This is not the [iteration limit](#the-iteration-limit), which counts wakes on the pull request. You raise that one with a comment.
 
