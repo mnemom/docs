@@ -55,7 +55,7 @@ Tips:
 - Be specific. "Fix the login bug" is sent back. "`POST /login` returns 500 when the email has a plus sign; it must return 200" is not.
 - One job per issue. Split a large change into several issues.
 - Name the tests. If a test must be added, say where.
-- Write against the base branch. The agent sees only the branch it starts from (your default branch, or the [`Base:` line](#pick-the-base-branch)), not your local checkout. An issue that names a file or function that exists only on an unpushed or other branch blocks the job.
+- Write against the base branch. The agent sees only the branch it starts from (your default branch, or the [`Base:` line](#pick-the-base-branch)), not your local checkout. An issue that names a file or function that exists only on an unpushed branch, or on another branch the issue does not [fetch](#fetch-other-branches), blocks the job.
 - Put limits in a [`mnemom` block](#set-limits-with-a-mnemom-block), not in prose. Prose limits are not enforced.
 - On the Mnemom-hosted runner, don't ask for screenshots or browser tests. See [No browser on the Mnemom-hosted runner](#no-browser-on-the-mnemom-hosted-runner).
 
@@ -82,6 +82,35 @@ The key is not case-sensitive, and the name may be in backticks. The line must s
 - The job never falls back to the default branch.
 
 The runner needs the Mnemom CLI `0.18.8` or later. An older runner ignores the line and uses the default branch.
+
+## Fetch other branches
+
+The agent's copy of the repo holds the branch it starts from and its own job branch, nothing else. To let it read, merge or cherry-pick from another branch of the same repo, name that branch on its own line in the issue body:
+
+```text
+Fetch: feature/new-parser
+```
+
+The key is not case-sensitive, and the name may be in backticks. The line must stand on its own. Add one line for each branch.
+
+- Before the agent starts, the runner fetches each named branch from your repo. The agent works from it as `origin/<branch>`, with the branch's latest 50 commits.
+- The runner fetches the branches again each time the agent wakes on the pull request, so the agent sees each one as it is on GitHub then.
+- A job branch named anywhere in the issue, such as `mnemom/job-1a2b3c4d`, is fetched the same way without a `Fetch:` line. Use this to build on an earlier job's work.
+- Name a branch of the issue's own repo. A tag, a commit or a branch of another repo is not fetched.
+- At most 5 branches are fetched for one job. `Fetch:` lines count first, then job branches in the order the issue mentions them.
+- The base branch and the job's own branch are already in the copy. Naming them does nothing.
+- The branches are read from the sealed contract, not from the live issue. An edit changes them only when it reseals the issue. See [When the agent blocks](#when-the-agent-blocks).
+
+A branch the runner cannot fetch never fails the job.
+
+| What the issue names | What happens |
+|---|---|
+| A branch the repo has | It is fetched. The agent is told which `origin/` branches it can use. |
+| A branch the repo does not have, or one whose fetch fails | The job goes on without it. The agent is told which branches could not be fetched, and to say so and name the branch if the work needs it. |
+| A name that is not a plain branch name, for example one with `..` in it or a trailing `/` | It is left out and the job goes on. The run log names the line. |
+| More than 5 branches | The first 5 are fetched. The run log lists the ones left out. |
+
+The runner needs the Mnemom CLI `0.18.20` or later. An older runner ignores the line and fetches nothing.
 
 ## Set limits with a `mnemom` block
 
