@@ -213,7 +213,7 @@ A runner older than CLI `0.18.7` does not resolve conflicts. Mnemom posts one co
 
 ### The iteration limit
 
-Each wake is one iteration, whatever woke it. The default limit is 10 iterations per job. An owner or admin can change it per repo (see [Repo settings](#repo-settings)).
+Each wake is one iteration, whatever woke it. Mnemom caps each new job at 3 fix rounds, so a job pauses at the lower of that cap and the repo's `fix_iterations` setting (default 10; see [Repo settings](#repo-settings)). Setting `fix_iterations` above 3 does not raise the cap. When the cap paused the job, the pause comment says `fix_cap_reached`. A job that started before the cap keeps the repo limit.
 
 When the job reaches the limit, it pauses. It does not end. Mnemom posts one comment on the pull request saying it stopped and how to continue. Reviews, comments and failed checks are still queued while it is paused.
 
@@ -273,7 +273,7 @@ An owner or admin of the Mnemom org sets these per repo. A change applies at the
 | Setting | Values | Default | What it does |
 |---|---|---|---|
 | `model` | `auto`, `mini`, `pro`, `max`, `ultra` | `auto` | The model the agent runs on. |
-| `fix_iterations` | 1 to 100 | 10 | The iteration limit for each job. |
+| `fix_iterations` | 1 to 100 | 10 | The iteration limit for each job. A new job also stops at the 3-round fix cap, so values above 3 do not raise its limit; a `continue` adds rounds on top of either. |
 | `checks_mode` | `required`, `all` | `required` | Which failed CI checks wake the agent. `required`: only the checks branch protection marks as required on the pull request's base branch; if the branch has none, any failed check counts. `all`: any failed check. |
 | `idle_days` | 1 to 90 | 14 | Days with no qualifying activity before the job ends. |
 | `merge_strategy` | `auto-merge`, `manual-merge` | `manual-merge` | `auto-merge` turns on GitHub auto-merge for the agent's pull request, so it merges when your branch protection allows. `manual-merge` leaves the merge to a person. The agent never merges by itself. |
@@ -287,7 +287,7 @@ Besides the iteration limit, the runner has a separate wake count for the whole 
 | `GET /v1/orgs/{org_id}/contract-step/repos` | List the org's contracted-agent repos with their settings. |
 | `PUT /v1/orgs/{org_id}/contract-step/repos/{owner}/{repo}` | Turn the repo on and set any of `model`, `fix_iterations`, `checks_mode`, `idle_days`, `merge_strategy` in the JSON body. A setting you leave out keeps its current value. A bad value is a `400` that names the field. |
 
-For example, the body `{ "fix_iterations": 20, "checks_mode": "all", "merge_strategy": "auto-merge" }` raises the limit, counts every failed check and turns on auto-merge.
+For example, the body `{ "fix_iterations": 2, "checks_mode": "all", "merge_strategy": "auto-merge" }` lowers the limit to 2 iterations, counts every failed check and turns on auto-merge.
 
 ## Changes to workflow files
 
