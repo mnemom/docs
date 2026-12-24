@@ -95,12 +95,16 @@ export function packagesOf(snippets) {
   return pk;
 }
 
+export function registryUrl(p) {
+  return p.registry === "npm"
+    ? `https://registry.npmjs.org/${p.name.replaceAll("/", "%2F")}`
+    : `https://pypi.org/pypi/${p.name}/json`;
+}
+
 async function online(snippets) {
   const bad = [];
   for (const p of packagesOf(snippets)) {
-    const url = p.registry === "npm"
-      ? `https://registry.npmjs.org/${p.name.replace("/", "%2F")}`
-      : `https://pypi.org/pypi/${p.name}/json`;
+    const url = registryUrl(p);
     const r = await fetch(url).catch(() => null);
     if (!r) bad.push(`${p.id}: could not reach ${p.registry} for ${p.name}`);
     else if (r.status !== 200) bad.push(`${p.id}: ${p.name} is not on ${p.registry} (HTTP ${r.status})`);
