@@ -43,19 +43,31 @@ AAP is a transparency protocol, not a trust protocol. A verified trace means the
 | **Drift Alerts** | Alerts generated when behavioral similarity drops below threshold over sustained turns (AAP) or when integrity patterns degrade within a session window (AIP) |
 | **Enforcement Records** | Records of enforcement actions taken (observe, nudge, enforce) in response to violations |
 
-All of the above are stored encrypted at rest in Mnemom's database.
+All of the above are stored encrypted at rest in Mnemom's database. AP-Traces and Integrity Checkpoints are kept for the retention period in your Order Form, or the retention period of your plan if the Order Form states none.
 
-### What is NOT stored
+### Request and response content
 
-| Data Type | Why Not |
-|-----------|---------|
-| **Prompts** | User prompts are not persisted by the Mnemom infrastructure. They pass through the gateway transiently. |
-| **Responses** | LLM responses are not persisted. Only the structured trace and checkpoint are retained. |
-| **Thinking block content** | The full thinking block text is never stored. Only its SHA-256 hash (`thinking_block_hash`) is retained in the Integrity Checkpoint for content-addressed reference. |
-| **API keys** | API keys are never stored in plaintext. Only SHA-256 hashes are stored, used for agent identification and billing attribution. |
+Mnemom also stores the content that passes through the gateway. This follows section 5 of the Customer DPA.
+
+| Data Type | What is stored | Retention |
+|-----------|----------------|-----------|
+| **Request and response bodies** | The full request and the full response of each successful call, including any thinking text the provider returns in the response. Stored encrypted at rest in Microsoft Azure in the United States. | Deleted after 30 days |
+| **Conversation-context snapshots** | Kept only where context features are on | 24 hours by default, up to 30 days |
+
+Mnemom also records per-request metadata for metering, billing and trace records. It sends portions of the traffic to the sub-processors listed in the Trust Center for integrity, safety and alignment analysis. Mnemom does not use your inputs, outputs or traces to train any machine-learning model.
+
+Storage and retention details are published in the [Mnemom Trust Center](https://trust.mnemom.ai). The Customer DPA is available there on request under NDA. It is not openly downloadable.
+
+### What is not kept
+
+| Data Type | What happens to it |
+|-----------|--------------------|
+| **Thinking block text in checkpoints** | The Integrity Checkpoint keeps only the SHA-256 hash (`thinking_block_hash`) of the thinking block, not its text. See [Thinking block privacy](#thinking-block-privacy) for where the text can still appear. |
+| **Provider API keys** | Your provider key is forwarded to the provider and is not stored in full. Mnemom keeps only a short prefix that identifies it. |
+| **Mnemom API keys** | The key itself is never stored. Only its SHA-256 hash and an 8-character display prefix are stored, used for lookup and validation. |
 
 <Note>
-The SHA-256 hash of the thinking block serves two purposes: it provides tamper evidence (proving that a specific thinking block was analyzed) and it enables correlation (linking a checkpoint back to the exact content that was evaluated) -- all without retaining the agent's private reasoning.
+The SHA-256 hash of the thinking block serves two purposes: it provides tamper evidence (proving that a specific thinking block was analyzed) and it enables correlation (linking a checkpoint back to the exact content that was evaluated). Neither needs the thinking text to be stored in the checkpoint.
 </Note>
 
 ---
@@ -127,15 +139,21 @@ Certificate management is handled automatically at the edge.
 
 All persisted data — AP-Traces, Integrity Checkpoints, Alignment Cards, drift alerts, enforcement records, and user/organization data — is stored in an encrypted-at-rest database.
 
+Request and response bodies are stored encrypted at rest in Azure object storage and deleted after 30 days (see [Request and response content](#request-and-response-content)).
+
 ### Thinking block privacy
 
-Thinking blocks receive special treatment. The full thinking block content is **never written to any persistent storage** -- not in the database, not in logs, not in object storage. The analysis flow is:
+Thinking blocks are not copied into the Integrity Checkpoint. The checkpoint keeps a SHA-256 hash of the thinking block and the analysis result, not the text. The analysis flow is:
 
 1. The thinking block is extracted from the LLM response (in the gateway or SDK)
 2. The thinking block is sent to the analysis LLM for evaluation
 3. The analysis result is captured as an Integrity Checkpoint
-4. The thinking block content is discarded
+4. The thinking text is not written into the checkpoint
 5. Only the SHA-256 hash is retained in the checkpoint
+
+<Warning>
+The thinking text can still be stored elsewhere. The response body that carries it is stored with the rest of the response and deleted after 30 days (see [Request and response content](#request-and-response-content)). That body includes any thinking text your provider returns. The hash stays in the checkpoint for as long as the checkpoint is kept.
+</Warning>
 
 <Info>
 The `IntegrityConcern.evidence` field may contain a short excerpt (recommended maximum 200 characters) from the thinking block to support human review of flagged concerns. This is an intentional tradeoff between privacy and reviewability. Implementations may configure evidence redaction for maximum privacy.
