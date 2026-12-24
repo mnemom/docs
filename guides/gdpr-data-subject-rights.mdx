@@ -45,16 +45,12 @@ curl -X DELETE \
   https://api.mnemom.ai/v1/orgs/{org_id}
 ```
 
-Only the org's owner can call this. Unlike agent deletion, org deletion does **not** cascade to the org's agents — it is refused with `409 Conflict` until every blocker is cleared:
+Only the org's owner can call this. It closes the org and returns `200 OK` with `{ "deleted": true, "tombstoned_at": "..." }`. Closing an org does not delete anything at once: its agents, members, and data are left in place, and billing is paused.
 
-- Every agent in the org must already be deleted (or tombstoned).
-- The org must have no active subscription.
-- The org must have no remaining API keys.
-
-Once those are clear, the call revokes the org's API keys, deletes the org record, and returns `200 OK` with `{ "deleted": true }`.
+An owner or admin of the org can restore it for 90 days with `POST /v1/orgs/{org_id}/restore`. If billing was paused when the org was closed, the restore request must send `{ "confirm_billing_resume": true }`. After 90 days you can no longer restore it yourself, and the org is erased, including its agents.
 
 <Warning>
-Deleting an org does not delete its agents. To fully erase an org's data, delete each agent first (above), then delete the org.
+Closing an org is not immediate erasure. The org's agents and data stay stored until the 90 days have passed. To erase an agent sooner, delete it first (above).
 </Warning>
 
 ### Checking deletion status
