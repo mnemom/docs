@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { parseSnippet, loadSnippets, countTyped, ratchet, packagesOf } from "./check-install-snippets.mjs";
+import { parseSnippet, loadSnippets, countTyped, ratchet, packagesOf, registryUrl } from "./check-install-snippets.mjs";
 
 const fence = (c) => "```bash\n" + c + "\n```\n";
 
@@ -49,4 +49,11 @@ test("package names are read from npm and pip snippets", () => {
     bare: { command: "npm install agent-alignment-protocol" },
   };
   assert.deepEqual(packagesOf(sn).map((p) => `${p.registry}:${p.name}`), ["npm:@mnemom/mnemom", "pypi:agent-integrity-proto", "npm:agent-alignment-protocol"]);
+});
+
+test("registry URLs escape every slash in an npm name", () => {
+  assert.equal(registryUrl({ registry: "npm", name: "@mnemom/mnemom" }), "https://registry.npmjs.org/@mnemom%2Fmnemom");
+  assert.equal(registryUrl({ registry: "npm", name: "@a/b/c" }), "https://registry.npmjs.org/@a%2Fb%2Fc");
+  assert.equal(registryUrl({ registry: "npm", name: "plain" }), "https://registry.npmjs.org/plain");
+  assert.equal(registryUrl({ registry: "pypi", name: "agent-integrity-proto" }), "https://pypi.org/pypi/agent-integrity-proto/json");
 });
