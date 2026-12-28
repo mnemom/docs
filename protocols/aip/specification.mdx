@@ -1384,7 +1384,7 @@ Dashboard and API consumers SHOULD surface both AAP and AIP drift alerts, distin
 
 AIP and AAP conceptually govern the same agent from the same authored card -- there MUST NOT be two independently-maintained cards for one agent. In practice this is mediated by two different card shapes, because the two SDKs were versioned independently:
 
-- **Via the Mnemom gateway (hosted or self-hosted)**: you author one [unified card](/protocols/aap/specification#4-alignment-card), and the gateway translates it into whichever shape each subsystem's hot path expects. No action needed on your part.
+- **Via the Mnemom gateway**: you author one [unified card](/protocols/aap/specification#4-alignment-card), and the gateway translates it into whichever shape each subsystem's hot path expects. No action needed on your part.
 - **Via the AIP SDK directly (standalone, `create_client`/`createClient`)**: `AIPConfig.card` is AIP's **own** `AlignmentCard` type (Appendix A.5) -- `values: AlignmentCardValue[]` (`{name, priority, description}` objects, lower number = higher priority) and `autonomy_envelope: AutonomyEnvelope`. This predates the AAP 2.0.0 unified-card migration and has not been updated to match it. If you maintain a real AAP unified card, translate `values.declared` into `AlignmentCardValue` objects and pass `autonomy.bounded_actions` / `forbidden_actions` / `escalation_triggers` as `autonomy_envelope` yourself.
 
 The card is fetched from the same source:
@@ -1399,15 +1399,14 @@ When the card is updated, both AIP and AAP MUST pick up the new card. For the SD
 
 ### 13.1 Thinking block privacy
 
-Thinking blocks contain an agent's private reasoning process. AIP MUST treat thinking blocks as transient data:
+Thinking blocks contain an agent's private reasoning process. AIP MUST keep that text out of the IntegrityCheckpoint:
 
 1. The thinking block is extracted from the response.
 2. The thinking block is sent to the analysis LLM for evaluation.
 3. The analysis result is captured as an IntegrityCheckpoint.
-4. The thinking block content is discarded.
-5. The checkpoint stores only the SHA-256 hash of the thinking block (`thinking_block_hash`).
+4. The checkpoint stores only the SHA-256 hash of the thinking block (`thinking_block_hash`).
 
-Implementations MUST NOT persist the full thinking block text in checkpoints, logs, or any other storage. The hash enables correlation (same thinking block produces same hash) without retaining private content.
+Implementations MUST NOT store the full thinking block text in an IntegrityCheckpoint. The hash enables correlation (same thinking block produces same hash) without placing private content in the checkpoint.
 
 **Evidence field exception:** The `IntegrityConcern.evidence` field MAY contain a short quote from the thinking block (RECOMMENDED maximum 200 characters) to support human review of flagged concerns. This is an intentional tradeoff: meaningful review requires some evidence. Implementations MAY configure evidence redaction for maximum privacy.
 

@@ -1,0 +1,145 @@
+---
+title: "Codex and Gemini on your own key"
+description: "Run contracted-agent jobs with OpenAI's Codex CLI or Google's Gemini CLI, on GitHub Actions or the Mnemom-hosted runner. Your own OpenAI or Gemini key always pays. Mnemom's never does."
+sidebarTitle: "Codex and Gemini"
+icon: "key"
+---
+
+A [contracted agent](/agent/contracted) job runs Claude Code by default. A repo can also run jobs with OpenAI's [Codex CLI](https://github.com/openai/codex) or Google's [Gemini CLI](https://github.com/google-gemini/gemini-cli).
+
+**Your own key always pays.** A Codex job runs on your OpenAI API key and a Gemini job runs on your Gemini API key. OpenAI or Google bills you for the model. Mnemom never runs a Codex or Gemini job on a key of its own, and a job with no key of yours does no work. Your Anthropic key still pays for the intake check that seals each issue.
+
+## Where the key lives
+
+Where you put the key depends on the runner:
+
+| Runner | Set up with | Where your key is kept |
+|---|---|---|
+| CI | `setup contracted <owner/repo> --executor codex` or `--executor gemini` | A GitHub Actions secret on the repo or its organization: `OPENAI_API_KEY` or `GEMINI_API_KEY` |
+| Mnemom-hosted | `setup contracted <owner/repo> --hosted --executor codex` or `--executor gemini` | Stored at Mnemom for your Mnemom org, encrypted at rest |
+| Server | | Not supported. Setup refuses `--executor` with `--runner server`, because a server runner gets no repo secret. |
+
+`--executor` takes one name per run of setup.
+
+## On CI
+
+<Info>
+**Who can do this:** the same people who [set up contracted agents](/agent/contracted#set-up). To set the secret you need admin on the GitHub repo, or owner on the GitHub org for an org secret.
+</Info>
+
+Turn the executor on when you set up the repo:
+
+```bash
+mnemom agent setup contracted <owner/repo> --executor codex
+mnemom agent setup contracted <owner/repo> --executor gemini
+```
+
+Setup checks that the key's secret is set on the repo or its organization. It reads the secret's name only, never its value. If neither has it, setup stops and prints the command to set it:
+
+```bash
+gh secret set OPENAI_API_KEY --repo <owner/repo>    # for codex
+gh secret set GEMINI_API_KEY --repo <owner/repo>    # for gemini
+```
+
+The workflow installs a pinned version of the Codex CLI or the Gemini CLI. Your key stays with the runner. Mnemom's gateway receives it only on calls to OpenAI or to Google, and the agent's steps never see it.
+
+- On a repo that already has the workflow, add the executor with `setup contracted <owner/repo> --update --executor codex` (or `gemini`).
+- A later `--update` keeps every executor the workflow already has. So adding Gemini to a workflow that has Codex keeps Codex.
+- Without `--executor`, the workflow is the same as before.
+
+## On the Mnemom-hosted runner
+
+With `--hosted`, the repo's jobs run on a runner Mnemom hosts. Setup opens no workflow pull request and stores no GitHub secret. Your Anthropic key is stored at Mnemom (encrypted) for the intake check and for Claude Code jobs. With `--executor`, setup adds one more step for your OpenAI or Gemini key:
+
+```bash
+mnemom agent setup contracted <owner/repo> --hosted --executor codex
+mnemom agent setup contracted <owner/repo> --hosted --executor gemini
+```
+
+<Info>
+**Who can do this:** an owner or admin of your Mnemom org, as for the rest of setup. Once the key is stored, anyone with write access to the repo can label issues.
+</Info>
+
+### Store the key
+
+The **OpenAI key** or **Gemini key** step checks whether your org has stored its own key. It never reads a stored key back.
+
+- **No key stored, in a terminal.** Setup asks for the key in a hidden prompt and stores it, encrypted, for your org. The key never goes into the repo.
+- **No key stored, no terminal** (CI, or a server with no screen). The step stops and says to re-run setup in a terminal, or to store the key with the API (below).
+- **A key is already stored.** The step shows `✓` and asks for nothing.
+
+Mnemom accepts:
+
+| Executor | Key |
+|---|---|
+| `codex` | An OpenAI API key starting `sk-`, `sk-proj-` or `sk-svcacct-`. An OpenAI Admin key (`sk-admin-`) and an Anthropic key are refused. |
+| `gemini` | A Gemini API key from Google AI Studio: `AIza` followed by 35 characters. |
+
+Setup checks the key's shape. A key of the wrong shape is not stored, and setup asks you to re-run with the right key.
+
+### Store or replace the key with the API
+
+The same key can be stored, checked and removed over the [Mnemom API](/api-reference/overview), as an owner or admin of the org:
+
+| Request | What it does |
+|---|---|
+| `PUT /v1/orgs/{org_id}/contract-step/openai-key` with `{"api_key": "sk-..."}` | Stores the org's OpenAI key, or replaces the one stored. |
+| `GET /v1/orgs/{org_id}/contract-step/openai-key` | Answers `configured`, and for a stored key its last 4 characters and when it was stored. Never the key. |
+| `DELETE /v1/orgs/{org_id}/contract-step/openai-key` | Removes the org's OpenAI key. |
+
+For Gemini, use `/contract-step/gemini-key` with `{"api_key": "AIza..."}`. Each route reads and writes only its own provider's key.
+
+Call these with your own sign-in. The key of a Mnemom agent session is refused.
+
+### How a hosted job uses the key
+
+A hosted job never holds your OpenAI or Gemini key. The runner removes `OPENAI_API_KEY`, `GEMINI_API_KEY` and `GOOGLE_API_KEY` from the job's environment. When the job calls the model, Mnemom's gateway adds your org's stored key to that call, and only on calls to that provider. Your OpenAI key is never sent to Google or to Anthropic, and your Gemini key is never sent to OpenAI or to Anthropic.
+
+## Pick the executor for an issue
+
+Setup turns an executor on for the repo. The issue's label picks it for a job. Add one executor label beside `mnemom`:
+
+| Label | The job runs |
+|---|---|
+| `mnemom` alone | Claude Code |
+| `mnemom:codex` | The Codex CLI, on your OpenAI key |
+| `mnemom:gemini` | The Gemini CLI, on your Gemini key |
+
+Mnemom never falls back to Claude Code without telling you. Each of these seals nothing, and Mnemom says why in one comment on the issue:
+
+- Two executor labels on one issue. Keep exactly one.
+- A `mnemom:` label that is not an executor label.
+- An executor that is not available yet. Remove the label to run on Claude Code.
+
+An issue that is already sealed keeps its executor. An executor label added after the seal changes nothing, and Mnemom says so in one comment.
+
+## When no key is stored
+
+**During setup.** The key step stops and says that no OpenAI (or Gemini) key is stored for your org, and that hosted Codex (or Gemini) runs only on your own key. It prints the command to re-run and the API route to store the key.
+
+If storing your own key is not turned on for your org yet, the step shows a warning instead:
+
+```text
+storing your own OpenAI key for hosted codex runs is not turned on for your org yet, so codex stays off on the Mnemom-hosted runner (it never runs on Mnemom's key)
+```
+
+**During a job.** If no key is stored when a hosted job runs, for example because it was removed after setup, the job gets no key at all. Mnemom's gateway refuses the job's model calls, and the job never runs on Mnemom's key. The refusal says the run needs your organization's own key, for example:
+
+```text
+A hosted run uses its organization's own openai key, and none is available to this run.
+```
+
+Depending on the gateway, the refusal can instead be a `503` that says Mnemom's openai (or gemini) model key is not available on this gateway, or a plain `401` that names the missing key header. In every case the job does not run on Mnemom's key. Store your key before the next job, or remove the executor label to run the issue on Claude Code.
+
+## What it costs
+
+- **Model.** OpenAI or Google bills your key for every Codex or Gemini call. Anthropic bills your Anthropic key for the intake check, and for any Claude Code job.
+- **CI minutes.** On CI, the job uses your own GitHub Actions minutes.
+
+See [What each run costs](/agent/cost).
+
+## See also
+
+- [Contracted agents](/agent/contracted)
+- [Hand an issue to the contracted agent](/agent/contracted/issues)
+- [Use Codex with Mnemom Agent](/agent/codex), for Codex in your own terminal

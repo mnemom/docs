@@ -20,7 +20,7 @@
  *
  * The documented-example set is derived by extracting fenced code blocks from
  * each quickstart page and:
- *   · curl paths (gateway, self-hosted): a provider cell is covered when a curl
+ *   · curl path (gateway): a provider cell is covered when a curl
  *     targets that provider's path segment AND carries its required auth header.
  *   · sdk-direct: a language cell is covered when at least one fenced block of
  *     that language contains a recognizable SDK operation (an SDK import or a
@@ -58,10 +58,9 @@ const SENTINEL_END = "<!-- model-coverage:supported:end -->";
 // BASH_TAGS, which is module-local there).
 const SHELL_TAGS = new Set(["bash", "sh", "shell", "curl", "console"]);
 
-// The three integration paths and their source pages.
+// The integration paths and their source pages.
 const GATEWAY_PAGE = "quickstart/gateway.mdx";
 const SDK_DIRECT_PAGE = "quickstart/sdk-direct.mdx";
-const SELF_HOSTED_PAGE = "quickstart/self-hosted.mdx";
 
 const scriptDir = () => dirname(fileURLToPath(import.meta.url));
 
@@ -255,7 +254,7 @@ function coveredSdkLanguages(file, text, languages) {
 }
 
 // ── Core check (pure; exported for --self-test) ──────────────────────────────
-// `pages` is { gateway, sdkDirect, selfHosted } with each = { file, text }.
+// `pages` is { gateway, sdkDirect } with each = { file, text }.
 // Throws (fail-closed) on a missing sentinel region, an empty asserted set, or
 // zero extracted blocks on any page. Otherwise returns the computed matrix.
 export function checkQuickstartMatrix({ pages }) {
@@ -277,15 +276,13 @@ export function checkQuickstartMatrix({ pages }) {
 
   const documented = {
     gateway: coveredProvidersFromCurls(pages.gateway.file, pages.gateway.text, providers),
-    "self-hosted": coveredProvidersFromCurls(pages.selfHosted.file, pages.selfHosted.text, providers),
     "sdk-direct": coveredSdkLanguages(pages.sdkDirect.file, pages.sdkDirect.text, languages),
   };
 
-  // Build the asserted cell set: gateway × provider, self-hosted × provider,
-  // sdk-direct × language.
+  // Build the asserted cell set: gateway × provider, sdk-direct × language.
   const cells = [];
   for (const [name, info] of providers) {
-    for (const path of ["gateway", "self-hosted"]) {
+    for (const path of ["gateway"]) {
       cells.push({
         path,
         kind: "provider",
@@ -421,28 +418,9 @@ function selfTest() {
       "</Step>",
     ].join("\n"),
   };
-  const selfHostedCovered = {
-    file: "self-hosted.mdx",
-    text: [
-      "<Step title=\"Connect an agent\">",
-      "    ```bash",
-      "    curl http://localhost:8787/anthropic/v1/messages \\",
-      "      -H \"x-api-key: $ANTHROPIC_API_KEY\" \\",
-      "      -d '{\"model\":\"x\"}'",
-      "    ```",
-      "",
-      "    ```bash",
-      "    curl http://localhost:8787/openai/v1/chat/completions \\",
-      "      -H \"Authorization: Bearer $OPENAI_API_KEY\" \\",
-      "      -d '{\"model\":\"y\"}'",
-      "    ```",
-      "</Step>",
-    ].join("\n"),
-  };
-
   // (c) Fully-covered mini-matrix → ok, 0 uncovered, counters correspond.
   const clean = checkQuickstartMatrix({
-    pages: { gateway: gatewayCovered, sdkDirect, selfHosted: selfHostedCovered },
+    pages: { gateway: gatewayCovered, sdkDirect },
   });
   assert("fully-covered mini-matrix → ok", clean.ok && clean.uncovered.length === 0);
   assert("path segment derived from provider name (openai)", clean.cells.some((c) => c.pathSegment === "openai"));
@@ -450,22 +428,22 @@ function selfTest() {
     "counter correctness: covered + uncovered === total",
     clean.covered + clean.uncovered.length === clean.total,
   );
-  assert("total = providers×2 + languages", clean.total === 2 * 2 + 2);
+  assert("total = providers + languages", clean.total === 2 + 2);
 
   // (b) Auth-header mismatch/absent on a provider curl → cell flagged uncovered,
   //     exactly once.
-  const selfHostedBadAuth = {
-    file: "self-hosted.mdx",
-    text: selfHostedCovered.text.replace(
+  const gatewayBadAuth = {
+    file: "gateway.mdx",
+    text: gatewayCovered.text.replace(
       "Authorization: Bearer $OPENAI_API_KEY",
       "x-api-key: $OPENAI_API_KEY",
     ),
   };
   const mismatch = checkQuickstartMatrix({
-    pages: { gateway: gatewayCovered, sdkDirect, selfHosted: selfHostedBadAuth },
+    pages: { gateway: gatewayBadAuth, sdkDirect },
   });
-  const badCells = mismatch.uncovered.filter((c) => c.path === "self-hosted" && c.name === "OpenAI");
-  assert("wrong auth header → (self-hosted, OpenAI) uncovered", !mismatch.ok && badCells.length === 1);
+  const badCells = mismatch.uncovered.filter((c) => c.path === "gateway" && c.name === "OpenAI");
+  assert("wrong auth header → (gateway, OpenAI) uncovered", !mismatch.ok && badCells.length === 1);
 
   // sdk-direct coverage bar: a language with only an install snippet (no SDK
   // operation) is NOT covered.
@@ -477,7 +455,7 @@ function selfTest() {
     ),
   };
   const tsHole = checkQuickstartMatrix({
-    pages: { gateway: gatewayCovered, sdkDirect: sdkNoTsOp, selfHosted: selfHostedCovered },
+    pages: { gateway: gatewayCovered, sdkDirect: sdkNoTsOp },
   });
   assert(
     "typescript block without an SDK operation → (sdk-direct, typescript) uncovered",
@@ -491,7 +469,6 @@ function selfTest() {
       pages: {
         gateway: { file: "gateway.mdx", text: "No sentinels here.\n<Step>\n  ```bash\n  curl x\n  ```\n</Step>" },
         sdkDirect,
-        selfHosted: selfHostedCovered,
       },
     });
   } catch {
@@ -499,20 +476,19 @@ function selfTest() {
   }
   assert("missing sentinel region → fail-closed (throws)", threwOnMissingSentinel);
 
-  // Fail-closed on zero shell blocks on a curl page.
+  // Fail-closed on zero shell blocks on the gateway page.
   let threwOnZeroBlocks = false;
   try {
     checkQuickstartMatrix({
       pages: {
-        gateway: gatewayCovered,
+        gateway: { file: "gateway.mdx", text: `${supported}\n\nJust prose, no code blocks.` },
         sdkDirect,
-        selfHosted: { file: "self-hosted.mdx", text: "Just prose, no code blocks." },
       },
     });
   } catch {
     threwOnZeroBlocks = true;
   }
-  assert("zero shell blocks on a curl page → fail-closed (throws)", threwOnZeroBlocks);
+  assert("zero shell blocks on the gateway page → fail-closed (throws)", threwOnZeroBlocks);
 
   console.log(`\nself-test: ${pass}/${pass + fail} assertions passed`);
   return fail === 0;
@@ -575,7 +551,6 @@ function main() {
   const pages = {
     gateway: load(GATEWAY_PAGE),
     sdkDirect: load(SDK_DIRECT_PAGE),
-    selfHosted: load(SELF_HOSTED_PAGE),
   };
 
   let result;
@@ -600,7 +575,7 @@ function main() {
 
   console.log(
     `✓ check-quickstart-matrix: all ${result.total} asserted cells covered ` +
-      `(${result.providers.size} provider(s) × {gateway, self-hosted} + ${result.languages.size} SDK language(s)).`,
+      `(${result.providers.size} gateway provider(s) + ${result.languages.size} SDK language(s)).`,
   );
   exit(0);
 }

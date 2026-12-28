@@ -45,18 +45,7 @@ AAP is a transparency protocol, not a trust protocol. A verified trace means the
 
 All of the above are stored encrypted at rest in Mnemom's database.
 
-### What is NOT stored
-
-| Data Type | Why Not |
-|-----------|---------|
-| **Prompts** | User prompts are not persisted by the Mnemom infrastructure. They pass through the gateway transiently. |
-| **Responses** | LLM responses are not persisted. Only the structured trace and checkpoint are retained. |
-| **Thinking block content** | The full thinking block text is never stored. Only its SHA-256 hash (`thinking_block_hash`) is retained in the Integrity Checkpoint for content-addressed reference. |
-| **API keys** | API keys are never stored in plaintext. Only SHA-256 hashes are stored, used for agent identification and billing attribution. |
-
-<Note>
-The SHA-256 hash of the thinking block serves two purposes: it provides tamper evidence (proving that a specific thinking block was analyzed) and it enables correlation (linking a checkpoint back to the exact content that was evaluated) -- all without retaining the agent's private reasoning.
-</Note>
+For how Mnemom stores, retains and protects your data, see the [Mnemom Trust Center](https://trust.mnemom.ai).
 
 ---
 
@@ -129,13 +118,12 @@ All persisted data — AP-Traces, Integrity Checkpoints, Alignment Cards, drift 
 
 ### Thinking block privacy
 
-Thinking blocks receive special treatment. The full thinking block content is **never written to any persistent storage** -- not in the database, not in logs, not in object storage. The analysis flow is:
+Thinking blocks receive special treatment. The Integrity Checkpoint holds a SHA-256 hash of the thinking block, not its text. The analysis flow is:
 
 1. The thinking block is extracted from the LLM response (in the gateway or SDK)
 2. The thinking block is sent to the analysis LLM for evaluation
 3. The analysis result is captured as an Integrity Checkpoint
-4. The thinking block content is discarded
-5. Only the SHA-256 hash is retained in the checkpoint
+4. Only the SHA-256 hash is retained in the checkpoint
 
 <Info>
 The `IntegrityConcern.evidence` field may contain a short excerpt (recommended maximum 200 characters) from the thinking block to support human review of flagged concerns. This is an intentional tradeoff between privacy and reviewability. Implementations may configure evidence redaction for maximum privacy.
