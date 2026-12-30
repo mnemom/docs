@@ -538,7 +538,7 @@
       "source_id": "docs:api-reference/endpoint/get-auth-sso-callback",
       "collection": "docs",
       "url": "https://docs.mnemom.ai/api-reference/endpoint/get-auth-sso-callback",
-      "title": "IdP callback landing — issues session and redirects to SPA",
+      "title": "Retired SAML SSO callback (always 503)",
       "body": "Retired in MNE-10776 with the Supabase GoTrue SAML leg it completed.\n\nGET /auth/sso/callback"
     },
     {
@@ -2239,7 +2239,7 @@
       "source_id": "docs:api-reference/endpoint/post-auth-sso-initiate",
       "collection": "docs",
       "url": "https://docs.mnemom.ai/api-reference/endpoint/post-auth-sso-initiate",
-      "title": "Begin an SSO login flow",
+      "title": "Retired SAML SSO start (always 503)",
       "body": "Retired in MNE-10776 with the Supabase GoTrue SAML leg it called.\n\nPOST /auth/sso/initiate"
     },
     {
@@ -5718,7 +5718,7 @@
       "source_id": "docs:api-reference/endpoint/post-connectors-docusign-relay-envelopes",
       "collection": "docs",
       "url": "https://docs.mnemom.ai/api-reference/endpoint/post-connectors-docusign-relay-envelopes",
-      "title": "Call one declared op of the docusign envelopes capability (DARK).",
+      "title": "Call one declared op of the docusign envelopes capability (DARK, published path kept).",
       "body": "The kept published path of the docusign connector for envelopes: the body's op (envelopes_list, envelope_get, envelope_recipients, envelope_documents, combin...\n\nPOST /connectors/docusign/relay/envelopes"
     },
     {
@@ -6217,6 +6217,496 @@
       "url": "https://docs.mnemom.ai/releases/policy-engine",
       "title": "@mnemom/policy-engine release notes",
       "body": "Release notes for the [`@mnemom/policy-engine`](https://www.npmjs.com/package/@mnemom/policy-engine)\nnpm package, newest first. The package evaluates tool use against an alignment card. The\n[Policy Engine](/concepts/policy-engine) page explains the model.\n\nThe [`@mnemom/sdk`](/quickstart/sdk-direct) lists `@mnemom/policy-engine` as a peer dependency\nfor its catalog types. The SDK makes no policy decisions itself. These notes matter if your code\ncalls `evaluatePolicy`, `extractPolicyFromCard` or `loadFromYAML` directly.\n\n## 0.4.1 (2026-12-03)\n\n<Warning>\n**0.4.1 is a breaking change shipped as a patch release.** A card that does not say whether\nunmapped tools are allowed now denies them, where 0.4.0 allowed them. Under semver for `0.x`\nversions this belongs in 0.5.0, but it was published as 0.4.1. So every `^0.4.0` or `~0.4.0`\nrange picks it up automatically on the next install or update, including the `^0.4.0` peer\nrange of `@mnemom/sdk` 1.2.0. Read the two behaviour changes below before you upgrade.\n\n**To hold back:** pin `@mnemom/policy-engine` to exactly `0.4.0` (not `^0.4.0` or `~0.4.0`).\n</Warning>\n\n0.4.1 is the first release after 0.4.0 (2026-05-18). It includes every change made to the\npackage in between.\n\n### Behaviour change: a card silent on unmapped tools now denies them\n\n`extractPolicyFromCard` reads the card's unmapped-tool setting from\n`enforcement.allow_unmapped_tools` (a boolean), or from the legacy\n`enforcement.unmapped_tool_action`. When **neither field is present**, 0.4.0 resolved it to\n`allow`. 0.4.1 resolves it to `deny`. That is the default the\n[alignment card schema](/specifications/alignment-card-schema#enforcement) documents for\n`allow_unmapped_tools`: `false` when no scope sets it.\n\nOn such a card, `evaluatePolicy` raises an `unmapped_denied` violation at severity `high` for\nevery tool that has no capability mapping and is not granted by `bounded_actions` (see the next\nsection). The verdict is `fail` where it was `pass`.\n\nCards that set `allow_unmapped_tools` to `true` or `false`, or set `unmapped_tool_action`, are\nunaffected. `allow_unmapped_tools` counts only when it is a boolean: a card that sets it to\nanything else (for example the string `\"true\"`) and has no `unmapped_tool_action` also moves\nfrom allow to deny.\n\n**What to do:**\n\n- Say what your cards mean. To keep the 0.4.0 result, set\n  `enforcement.allow_unmapped_tools: true`. To deny unmapped tools, set it to `false` or leave it\n  out.\n- If your tests build minimal cards with no `capabilities` and no `enforcement`, expect\n  `unmapped_denied` for the tools they do not map. Add those tools to `bounded_actions`, or set\n  `allow_unmapped_tools: true` in the fixture.\n- If you cannot edit your cards yet, pin `@mnemom/policy-engine` to exactly `0.4.0`. A\n  transaction guardrail cannot turn deny back into allow.\n\n### Behaviour change: tool names in `bounded_actions` and `forbidden_actions` are honoured\n\n0.4.0 judged a tool only through the card's capability mappings, and did not read\n`autonomy.forbidden_actions` at all. 0.4.1 also matches tool names against\n`autonomy.bounded_actions` and `autonomy.forbidden_actions`, falling back to the legacy\n`autonomy_envelope.bounded_actions` and `autonomy_envelope.forbidden_actions` when the\n`autonomy` list is missing. An entry matches a tool when the\nwhole entry, or the part before `:` of a `\"name: description\"` entry, equals the tool name,\nignoring case. Entries are names, not glob patterns.\n\n- **A tool named in `forbidden_actions` fails.** It raises a `forbidden` violation at severity\n  `critical`, so the verdict is `fail`, even when a capability maps the tool. This also holds\n  when the tool is named in `bounded_actions` as well: the forbidden check always runs, and a\n  grant in `bounded_actions` does not cancel it.\n- **Only the tool's own name is checked against `forbidden_actions`.** A capability name there,\n  such as `code_execution`, does not forbid the tools that map to it, such as `Bash`. To forbid\n  tools by pattern, use `enforcement.forbidden_tools`.\n- **A `\"name: description\"` entry covers the whole tool.** `\"Bash: no rm -rf\"` in\n  `forbidden_actions` forbids every `Bash` call, not only `rm -rf`. The same entry in\n  `bounded_actions` grants every `Bash` call.\n- **A tool named in `bounded_actions` is granted as-is.** That includes a tool the card maps to\n  a capability whose required actions are missing from `bounded_actions`. In 0.4.0 that tool\n  raised `capability_exceeded` at severity `high`. In 0.4.1 it passes.\n- **A built-in catalog maps Claude Code's tools to capabilities**, for example `Bash` to\n  `code_execution`, `Edit` to `file_write` and `Read` to `file_read`. A tool the card does not\n  map is granted when its catalog capability is in `bounded_actions`. If not, it falls through to\n  the unmapped-tool setting above. The catalog lookup is exact and case-sensitive, unlike the list\n  match: a tool reported as `bash` has no catalog capability.\n- **Tool names from MCP servers** (`mcp__server__tool`) are matched the same way: by their full\n  name, ignoring case.\n- `unmapped_denied` and `unmapped_tool` reasons now name what to add to `bounded_actions`.\n- **Coverage rises for some cards.** `coverage` counts a `bounded_actions` entry as mapped when\n  the name it carries is a tool one of the card's capabilities lists, a built-in catalog tool,\n  or a built-in catalog capability. `coverage_pct` rises for cards with such entries. Verdicts do\n  not depend on coverage.\n- **A `bounded_actions` or `forbidden_actions` that is not an array counts as empty.** That\n  covers a string, number, boolean or object. In 0.4.0 an object, number or boolean in\n  `bounded_actions` threw and a string was read as the set of its characters. A `null` or\n  missing list still falls back to `autonomy_envelope`, as before.\n\n**What to do:** check the cards you evaluate for tool names in `forbidden_actions`, including\n`\"name: description\"` entries. Each such tool now fails, even where a capability mapping or a\n`bounded_actions` entry allowed it. If you relied on `capability_exceeded` for a mapped tool\nwhose own name is in `bounded_actions`, that tool now passes.\n\n### `loadFromYAML` uses js-yaml 5\n\nThe package's `js-yaml` dependency moves from `^4.1.1` to `^5.2.3`. `loadFromYAML` and `toYAML`\nkeep their signatures, but js-yaml 5 loads YAML 1.2 with its core schema, so `loadFromYAML`\nbehaves differently:\n\n| Input | 0.4.0 (js-yaml 4) | 0.4.1 (js-yaml 5) |\n|---|---|---|\n| Empty, whitespace-only or comment-only text | Returns `undefined` (empty, or spaces only on one line) or `null` (a tab, more than one line, or a comment) | Throws `YAMLException`: \"expected a document, but the input is empty\" |\n| A `<<: *base` merge key | Merges the anchored map's fields | Not merged: the result has a literal `\"<<\"` key holding the anchored map, so inherited fields are missing |\n| A `!!set`, `!!binary`, `!!omap` or `!!pairs` tag (outside the YAML 1.2 core schema) | Loads (`!!set` as a map of keys to `null`) | Throws `YAMLException` (unknown tag) |\n| An unquoted date, such as `2026-12-03` | Loads as a `Date` | Loads as the string `\"2026-12-03\"` |\n| An unquoted number with `_` separators (`1_000`, `1_000.5`) or a `0b` prefix (`0b101`) | Loads as a number | Loads as a string. Hex (`0x1F`) and `0o` octal still load as numbers |\n\nAnchors and aliases (`&name`, `*name`) still resolve. Policies built from cards with\n`extractPolicyFromCard` do not go through `loadFromYAML`, so they are unaffected.\n\n**What to do:** if you load policies from YAML, check for empty files, merge keys, unquoted\ndates and numbers written with `_` or `0b`. The only numeric policy field is\n`defaults.grace_period_hours`. Write merged fields out in full instead of using `<<`.\n\n### Catalog v1.2 and v1.2.1\n\n`CATALOG_V1` gains five entries: `evidence_grounded`, `audit_trail_discipline` and\n`conservative_with_irreversible` (with gateway hooks, `conservative_with_irreversible` at\n`enforce`), plus `escalation_when_unsure` and `principled_dissent` (no gateway hook). v1.2.1\nraises `audit_trail_discipline` from `observe` to `nudge`.\n\nThese change verdicts only when the caller passes `composedHooksEnabled: true` to\n`evaluatePolicy` **and** the card declares those values. Then a tool that matches a hook's\npredicate without the required prior receipt raises `gateway_hook_missing_receipt`.\n\n### Content-binding flags, off by default\n\nNew optional `GatewayHook.validation` flags (`resultHashBinding`, `artifactIdBinding`,\n`stakeClassBinding`, `autoRouteHighStake`), and the evaluation that reads them. Every flag is\n`false` in the bundled catalog, so nothing changes until a catalog turns one on.\n\n### Types and exports\n\n- **Compile-time break:** `UnifiedAlignmentCard.values.declared` widens from `string[]` to\n  `Array<string | ParameterizedValue>`, and `ParameterizedValue` is exported. TypeScript code\n  that treats `values.declared` as `string[]` no longer compiles. Narrow each entry with\n  `typeof entry === \"string\"`, or read `entry.id`.\n- New optional `autonomy_mode` and `integrity_mode` fields on `UnifiedAlignmentCard`.\n- New exports: `actionEntryName`, `actionListIncludes`, `boundedGrantForTool`,\n  `BUILTIN_TOOL_CAPABILITIES`, `BUILTIN_CAPABILITIES` and `builtinCapabilityForTool`.\n\n### Performance\n\n`toolMatchesPattern` and `toolMatchesAny` compile each wildcard pattern once and cache up to\n1,000 of them. Results are unchanged.\n\n## 0.4.0 (2026-05-18)\n\nThe first release these notes cover. See the\n[package's version history on npm](https://www.npmjs.com/package/@mnemom/policy-engine?activeTab=versions)."
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/get-auth-idp-claim",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/get-auth-idp-claim",
+      "title": "Claim-this-account confirm page (SSO link rule follow-up)",
+      "body": "MNE-11067.\n\nGET /auth/idp/claim"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/post-auth-idp-claim",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/post-auth-idp-claim",
+      "title": "Redeem a claim-this-account link",
+      "body": "MNE-11067.\n\nPOST /auth/idp/claim"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/post-auth-idp-start",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/post-auth-idp-start",
+      "title": "Start company SSO from the sign-in page's typed email",
+      "body": "Customer SSO 2.4 (MNE-11008).\n\nPOST /auth/idp/start"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/get-me-authority",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/get-me-authority",
+      "title": "Get who you act as and which app capabilities you may ask for",
+      "body": "Returns the caller's subject, the agent or app acting for it (via, app), its org, scopes, how it signed in (method: delegation for an agent acting on a perso...\n\nGET /me/authority"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/get-.well-known-session-jwks.json",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/get-.well-known-session-jwks.json",
+      "title": "Person-session public keys (JWKS)",
+      "body": "The public keys that verify a person-session access token (typ at+jwt, ES256): the current key and any retired key whose tokens may still be live.\n\nGET /.well-known/session-jwks.json"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/get-apps-app-sign-in",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/get-apps-app-sign-in",
+      "title": "Which sign-in provider a first-party console uses for an org",
+      "body": "Epic 16.\n\nGET /apps/{app}/sign-in"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/get-me-oauth-sessions",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/get-me-oauth-sessions",
+      "title": "List your sign-ins",
+      "body": "The caller's live sign-ins (person grants), by stable grant_id.\n\nGET /me/oauth/sessions"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/delete-me-oauth-sessions",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/delete-me-oauth-sessions",
+      "title": "End all your apps and CLIs",
+      "body": "Ends every app and CLI sign-in (person grant) the caller holds, each by the same path as ending one: every row of the sign-in, its per-org tokens and the ses...\n\nDELETE /me/oauth/sessions"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/delete-me-oauth-sessions-grant-id",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/delete-me-oauth-sessions-grant-id",
+      "title": "End one of your sign-ins",
+      "body": "Ends every row of the sign-in {grant_id} (not only the current row) and the per-org tokens linked to it, and the session ids bound to its device keys.\n\nDELETE /me/oauth/sessions/{grant_id}"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/delete-me-sessions-jti",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/delete-me-sessions-jti",
+      "title": "End one of your own sessions",
+      "body": "A person ends one of their own sessions (their own devices) by session id (jti).\n\nDELETE /me/sessions/{jti}"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/delete-orgs-org-id-members-user-id-sessions",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/delete-orgs-org-id-members-user-id-sessions",
+      "title": "End the per-org tokens a member holds for your org",
+      "body": "An org owner or admin ends every per-org token {user_id} holds for {org_id}, and every cached lease for that person in that org is dropped.\n\nDELETE /orgs/{org_id}/members/{user_id}/sessions"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/get-orgs-invitations-pending",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/get-orgs-invitations-pending",
+      "title": "List the pending organization invitations addressed to you",
+      "body": "Pending, unexpired invitations whose email exactly matches the confirmed email on your account (MNE-11556).\n\nGET /orgs/invitations/pending"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/post-orgs-invitations-pending-invitation-id-accept",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/post-orgs-invitations-pending-invitation-id-accept",
+      "title": "Accept one of your pending organization invitations by id",
+      "body": "One-click accept for an invitation listed by GET /orgs/invitations/pending (MNE-11556).\n\nPOST /orgs/invitations/pending/{invitation_id}/accept"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/get-orgs-org-id-attention-groups",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/get-orgs-org-id-attention-groups",
+      "title": "Needs-attention groups for the caller's own agents in an org.",
+      "body": "Groups the open needs-attention items (boundary violations and reviews) of the agents the caller created in this org, by agent, title and subject.\n\nGET /orgs/{org_id}/attention/groups"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/get-orgs-org-id-attention-groups-group-key-items",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/get-orgs-org-id-attention-groups-group-key-items",
+      "title": "Items of one needs-attention group for the caller's own agents.",
+      "body": "Pages through every item of one group returned by the groups endpoint, newest first.\n\nGET /orgs/{org_id}/attention/groups/{group_key}/items"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/put-orgs-org-id-members-user-id-oauth-block",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/put-orgs-org-id-members-user-id-oauth-block",
+      "title": "Block one person from one app in this org",
+      "body": "Org owner or admin.\n\nPUT /orgs/{org_id}/members/{user_id}/oauth/block"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/delete-orgs-org-id-members-user-id-oauth-block",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/delete-orgs-org-id-members-user-id-oauth-block",
+      "title": "Lift one person's block on one app in this org",
+      "body": "Org owner or admin.\n\nDELETE /orgs/{org_id}/members/{user_id}/oauth/block"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/get-orgs-org-id-oauth-blocks",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/get-orgs-org-id-oauth-blocks",
+      "title": "List the per-person app blocks of this org",
+      "body": "Org owner, admin or auditor (a member or viewer is refused 403).\n\nGET /orgs/{org_id}/oauth/blocks"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/post-agents-agent-id-session-keys-key-id-renew",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/post-agents-agent-id-session-keys-key-id-renew",
+      "title": "Extend a live session key's expiry, capped at 7 days from mint",
+      "body": "Owner-authenticated exactly like POST /v1/agents/{agent_id}/session-keys (the same gate: a session key or other gateway-only key is refused with 403 session_...\n\nPOST /agents/{agent_id}/session-keys/{key_id}/renew"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/post-connectors-docusign-relay-envelope-correct",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/post-connectors-docusign-relay-envelope-correct",
+      "title": "Call one declared op of the docusign envelope_correct capability (DARK).",
+      "body": "The envelope_correct capability of the docusign connector, one route for its read and its write ops: the body's op (correct) chooses the action.\n\nPOST /connectors/docusign/relay/envelope_correct"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/post-connectors-docusign-relay-envelope-drafts",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/post-connectors-docusign-relay-envelope-drafts",
+      "title": "Call one declared op of the docusign envelope_drafts capability (DARK).",
+      "body": "The envelope_drafts capability of the docusign connector, one route for its read and its write ops: the body's op (create_envelope, draft_update, draft_messa...\n\nPOST /connectors/docusign/relay/envelope_drafts"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/post-connectors-docusign-relay-envelope-remind",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/post-connectors-docusign-relay-envelope-remind",
+      "title": "Call one declared op of the docusign envelope_remind capability (DARK).",
+      "body": "The envelope_remind capability of the docusign connector, one route for its read and its write ops: the body's op (resend, remind) chooses the action.\n\nPOST /connectors/docusign/relay/envelope_remind"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/post-connectors-github-relay-pr-approve",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/post-connectors-github-relay-pr-approve",
+      "title": "Call one declared op of the github pr_approve capability (DARK).",
+      "body": "The pr_approve capability of the github connector, one route for its read and its write ops: the body's op (pr_approve) chooses the action.\n\nPOST /connectors/github/relay/pr_approve"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/post-connectors-github-relay-pr-comment",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/post-connectors-github-relay-pr-comment",
+      "title": "Call one declared op of the github pr_comment capability (DARK).",
+      "body": "The pr_comment capability of the github connector, one route for its read and its write ops: the body's op (pr_comment) chooses the action.\n\nPOST /connectors/github/relay/pr_comment"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/post-connectors-github-relay-pr-draft",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/post-connectors-github-relay-pr-draft",
+      "title": "Call one declared op of the github pr_draft capability (DARK).",
+      "body": "The pr_draft capability of the github connector, one route for its read and its write ops: the body's op (pr_draft) chooses the action.\n\nPOST /connectors/github/relay/pr_draft"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/post-connectors-github-relay-pr-freeze-label",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/post-connectors-github-relay-pr-freeze-label",
+      "title": "Call one declared op of the github pr_freeze_label capability (DARK).",
+      "body": "The pr_freeze_label capability of the github connector, one route for its read and its write ops: the body's op (pr_freeze_label) chooses the action.\n\nPOST /connectors/github/relay/pr_freeze_label"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/post-connectors-github-relay-pr-merge",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/post-connectors-github-relay-pr-merge",
+      "title": "Call one declared op of the github pr_merge capability (DARK).",
+      "body": "The pr_merge capability of the github connector, one route for its read and its write ops: the body's op (pr_merge) chooses the action.\n\nPOST /connectors/github/relay/pr_merge"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/post-connectors-github-relay-pr-merge-queue",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/post-connectors-github-relay-pr-merge-queue",
+      "title": "Call one declared op of the github pr_merge_queue capability (DARK).",
+      "body": "The pr_merge_queue capability of the github connector, one route for its read and its write ops: the body's op (pr_merge_queue) chooses the action.\n\nPOST /connectors/github/relay/pr_merge_queue"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/post-connectors-github-relay-pr-rerun",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/post-connectors-github-relay-pr-rerun",
+      "title": "Call one declared op of the github pr_rerun capability (DARK).",
+      "body": "The pr_rerun capability of the github connector, one route for its read and its write ops: the body's op (pr_rerun) chooses the action.\n\nPOST /connectors/github/relay/pr_rerun"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/post-connectors-github-relay-repositories",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/post-connectors-github-relay-repositories",
+      "title": "Call one declared op of the github repositories capability (DARK).",
+      "body": "The repositories capability of the github connector, one route for its read and its write ops: the body's op (list_repos) chooses the action.\n\nPOST /connectors/github/relay/repositories"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/post-connectors-linkedin-relay-ad-account-user-remove",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/post-connectors-linkedin-relay-ad-account-user-remove",
+      "title": "Call one declared op of the linkedin ad_account_user_remove capability (DARK).",
+      "body": "The ad_account_user_remove capability of the linkedin connector, one route for its read and its write ops: the body's op (ad_account_user_remove) chooses the...\n\nPOST /connectors/linkedin/relay/ad_account_user_remove"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/post-connectors-linkedin-relay-ad-account-users",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/post-connectors-linkedin-relay-ad-account-users",
+      "title": "Call one declared op of the linkedin ad_account_users capability (DARK).",
+      "body": "The ad_account_users capability of the linkedin connector, one route for its read and its write ops: the body's op (ad_account_users_list, ad_account_user_se...\n\nPOST /connectors/linkedin/relay/ad_account_users"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/post-connectors-linkedin-relay-ad-accounts",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/post-connectors-linkedin-relay-ad-accounts",
+      "title": "Call one declared op of the linkedin ad_accounts capability (DARK).",
+      "body": "The ad_accounts capability of the linkedin connector, one route for its read and its write ops: the body's op (ad_accounts_search, ad_account_get, ad_account...\n\nPOST /connectors/linkedin/relay/ad_accounts"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/post-connectors-linkedin-relay-audience-remove",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/post-connectors-linkedin-relay-audience-remove",
+      "title": "Call one declared op of the linkedin audience_remove capability (DARK).",
+      "body": "The audience_remove capability of the linkedin connector, one route for its read and its write ops: the body's op (audience_delete) chooses the action.\n\nPOST /connectors/linkedin/relay/audience_remove"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/post-connectors-linkedin-relay-audiences",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/post-connectors-linkedin-relay-audiences",
+      "title": "Call one declared op of the linkedin audiences capability (DARK).",
+      "body": "The audiences capability of the linkedin connector, one route for its read and its write ops: the body's op (audiences_list, audience_get, audience_create, a...\n\nPOST /connectors/linkedin/relay/audiences"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/post-connectors-linkedin-relay-boosts",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/post-connectors-linkedin-relay-boosts",
+      "title": "Call one declared op of the linkedin boosts capability (DARK).",
+      "body": "The boosts capability of the linkedin connector, one route for its read and its write ops: the body's op (boost_analytics, boost_create) chooses the action.\n\nPOST /connectors/linkedin/relay/boosts"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/post-connectors-linkedin-relay-campaign-edit",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/post-connectors-linkedin-relay-campaign-edit",
+      "title": "Call one declared op of the linkedin campaign_edit capability (DARK).",
+      "body": "The campaign_edit capability of the linkedin connector, one route for its read and its write ops: the body's op (campaign_edit_targeting, campaign_edit_sched...\n\nPOST /connectors/linkedin/relay/campaign_edit"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/post-connectors-linkedin-relay-campaign-group-launch",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/post-connectors-linkedin-relay-campaign-group-launch",
+      "title": "Call one declared op of the linkedin campaign_group_launch capability (DARK).",
+      "body": "The campaign_group_launch capability of the linkedin connector, one route for its read and its write ops: the body's op (campaign_group_launch, campaign_grou...\n\nPOST /connectors/linkedin/relay/campaign_group_launch"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/post-connectors-linkedin-relay-campaign-launch",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/post-connectors-linkedin-relay-campaign-launch",
+      "title": "Call one declared op of the linkedin campaign_launch capability (DARK).",
+      "body": "The campaign_launch capability of the linkedin connector, one route for its read and its write ops: the body's op (campaign_launch, campaign_budget_raise) ch...\n\nPOST /connectors/linkedin/relay/campaign_launch"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/post-connectors-linkedin-relay-campaign-pause",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/post-connectors-linkedin-relay-campaign-pause",
+      "title": "Call one declared op of the linkedin campaign_pause capability (DARK).",
+      "body": "The campaign_pause capability of the linkedin connector, one route for its read and its write ops: the body's op (campaign_pause, campaign_archive, campaign_...\n\nPOST /connectors/linkedin/relay/campaign_pause"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/post-connectors-linkedin-relay-campaigns",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/post-connectors-linkedin-relay-campaigns",
+      "title": "Call one declared op of the linkedin campaigns capability (DARK).",
+      "body": "The campaigns capability of the linkedin connector, one route for its read and its write ops: the body's op (campaign_groups_list, campaign_group_get, campai...\n\nPOST /connectors/linkedin/relay/campaigns"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/post-connectors-linkedin-relay-conversion-events",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/post-connectors-linkedin-relay-conversion-events",
+      "title": "Call one declared op of the linkedin conversion_events capability (DARK).",
+      "body": "The conversion_events capability of the linkedin connector, one route for its read and its write ops: the body's op (conversion_event_send) chooses the action.\n\nPOST /connectors/linkedin/relay/conversion_events"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/post-connectors-linkedin-relay-conversions",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/post-connectors-linkedin-relay-conversions",
+      "title": "Call one declared op of the linkedin conversions capability (DARK).",
+      "body": "The conversions capability of the linkedin connector, one route for its read and its write ops: the body's op (conversion_rules_list, conversion_rule_get, in...\n\nPOST /connectors/linkedin/relay/conversions"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/post-connectors-linkedin-relay-creatives",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/post-connectors-linkedin-relay-creatives",
+      "title": "Call one declared op of the linkedin creatives capability (DARK).",
+      "body": "The creatives capability of the linkedin connector, one route for its read and its write ops: the body's op (creatives_list, creative_get, post_get, creative...\n\nPOST /connectors/linkedin/relay/creatives"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/post-connectors-linkedin-relay-experiments",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/post-connectors-linkedin-relay-experiments",
+      "title": "Call one declared op of the linkedin experiments capability (DARK).",
+      "body": "The experiments capability of the linkedin connector, one route for its read and its write ops: the body's op (experiments_list, experiment_get, experiment_c...\n\nPOST /connectors/linkedin/relay/experiments"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/post-connectors-linkedin-relay-followers",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/post-connectors-linkedin-relay-followers",
+      "title": "Call one declared op of the linkedin followers capability (DARK).",
+      "body": "The followers capability of the linkedin connector, one route for its read and its write ops: the body's op (page_followers_count) chooses the action.\n\nPOST /connectors/linkedin/relay/followers"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/post-connectors-linkedin-relay-lead-forms",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/post-connectors-linkedin-relay-lead-forms",
+      "title": "Call one declared op of the linkedin lead_forms capability (DARK).",
+      "body": "The lead_forms capability of the linkedin connector, one route for its read and its write ops: the body's op (lead_forms_list, lead_form_get, lead_form_creat...\n\nPOST /connectors/linkedin/relay/lead_forms"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/post-connectors-linkedin-relay-leads",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/post-connectors-linkedin-relay-leads",
+      "title": "Call one declared op of the linkedin leads capability (DARK).",
+      "body": "The leads capability of the linkedin connector, one route for its read and its write ops: the body's op (leads_list, lead_get, lead_notifications_list, page_...\n\nPOST /connectors/linkedin/relay/leads"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/post-connectors-linkedin-relay-member-analytics",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/post-connectors-linkedin-relay-member-analytics",
+      "title": "Call one declared op of the linkedin member_analytics capability (DARK).",
+      "body": "The member_analytics capability of the linkedin connector, one route for its read and its write ops: the body's op (member_post_analytics, member_followers_c...\n\nPOST /connectors/linkedin/relay/member_analytics"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/post-connectors-linkedin-relay-member-posts",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/post-connectors-linkedin-relay-member-posts",
+      "title": "Call one declared op of the linkedin member_posts capability (DARK).",
+      "body": "The member_posts capability of the linkedin connector, one route for its read and its write ops: the body's op (member_post_create, member_post_edit) chooses...\n\nPOST /connectors/linkedin/relay/member_posts"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/post-connectors-linkedin-relay-page-analytics",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/post-connectors-linkedin-relay-page-analytics",
+      "title": "Call one declared op of the linkedin page_analytics capability (DARK).",
+      "body": "The page_analytics capability of the linkedin connector, one route for its read and its write ops: the body's op (page_follower_stats, page_visitor_stats, pa...\n\nPOST /connectors/linkedin/relay/page_analytics"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/post-connectors-linkedin-relay-page-engagement",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/post-connectors-linkedin-relay-page-engagement",
+      "title": "Call one declared op of the linkedin page_engagement capability (DARK).",
+      "body": "The page_engagement capability of the linkedin connector, one route for its read and its write ops: the body's op (page_comments_list, page_reactions_list, p...\n\nPOST /connectors/linkedin/relay/page_engagement"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/post-connectors-linkedin-relay-page-post-delete",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/post-connectors-linkedin-relay-page-post-delete",
+      "title": "Call one declared op of the linkedin page_post_delete capability (DARK).",
+      "body": "The page_post_delete capability of the linkedin connector, one route for its read and its write ops: the body's op (page_post_delete) chooses the action.\n\nPOST /connectors/linkedin/relay/page_post_delete"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/post-connectors-linkedin-relay-page-posts",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/post-connectors-linkedin-relay-page-posts",
+      "title": "Call one declared op of the linkedin page_posts capability (DARK).",
+      "body": "The page_posts capability of the linkedin connector, one route for its read and its write ops: the body's op (page_posts_list, page_post_get, page_post_creat...\n\nPOST /connectors/linkedin/relay/page_posts"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/post-connectors-linkedin-relay-reporting",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/post-connectors-linkedin-relay-reporting",
+      "title": "Call one declared op of the linkedin reporting capability (DARK).",
+      "body": "The reporting capability of the linkedin connector, one route for its read and its write ops: the body's op (report_analytics, report_statistics, report_reve...\n\nPOST /connectors/linkedin/relay/reporting"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/post-connectors-linkedin-relay-targeting",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/post-connectors-linkedin-relay-targeting",
+      "title": "Call one declared op of the linkedin targeting capability (DARK).",
+      "body": "The targeting capability of the linkedin connector, one route for its read and its write ops: the body's op (targeting_facets, targeting_entities, audience_c...\n\nPOST /connectors/linkedin/relay/targeting"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/post-connectors-linkedin-relay-targeting-template-remove",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/post-connectors-linkedin-relay-targeting-template-remove",
+      "title": "Call one declared op of the linkedin targeting_template_remove capability (DARK).",
+      "body": "The targeting_template_remove capability of the linkedin connector, one route for its read and its write ops: the body's op (targeting_template_delete) choos...\n\nPOST /connectors/linkedin/relay/targeting_template_remove"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/get-connectors-kind-approvals-id-content",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/get-connectors-kind-approvals-id-content",
+      "title": "What a held call would send, read live, and whether it changed (DARK, human-only).",
+      "body": "Epic 23.\n\nGET /connectors/{kind}/approvals/{id}/content"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/get-connectors-kind-approvals-id-preview",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/get-connectors-kind-approvals-id-preview",
+      "title": "What the approver would see if the held call ran (DARK, human-only).",
+      "body": "For one PENDING approval whose held op declares approval_preview, runs that read op as the approver (their link and token, the kernel's ordinary read decisio...\n\nGET /connectors/{kind}/approvals/{id}/preview"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/get-connectors-kind-connection-state",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/get-connectors-kind-connection-state",
+      "title": "An app reads the link state of the person it acts for.",
+      "body": "Gaps X7.\n\nGET /connectors/{kind}/connection-state"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/get-connectors-kind-operations-id",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/get-connectors-kind-operations-id",
+      "title": "The status of an async operation you started (DARK).",
+      "body": "The state of one async operation of this kind that a 202 named by its operation_id: queued, running, done (with its result: ids, etags and counts, nothing el...\n\nGET /connectors/{kind}/operations/{id}"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/get-me-connections-kind-return",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/get-me-connections-kind-return",
+      "title": "May this person be sent back to this app at this address? (read only)",
+      "body": "Gaps X7.\n\nGET /me/connections/{kind}/return"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/get-orgs-org-me-connections-kind-return",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/get-orgs-org-me-connections-kind-return",
+      "title": "May this person be sent back to this app at this address? (read only) In the org named in the path.",
+      "body": "Gaps X7.\n\nGET /orgs/{org}/me/connections/{kind}/return"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/post-orgs-org-id-contract-step-batch-seal",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/post-orgs-org-id-contract-step-batch-seal",
+      "title": "Seal a batch of Door 2 job contracts.",
+      "body": "Replaces the seal_contracts tool.\n\nPOST /orgs/{org_id}/contract-step/batch-seal"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/post-orgs-org-id-contract-step-intake",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/post-orgs-org-id-contract-step-intake",
+      "title": "Send contracts through the send-back judge.",
+      "body": "The batch seal's body, with \"source\" \"api\" or \"mcp\" and, on every contract, the request it was drafted from: \"request\": { \"title\", \"body\" }.\n\nPOST /orgs/{org_id}/contract-step/intake"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/get-orgs-org-id-contract-step-intake-intake-id",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/get-orgs-org-id-contract-step-intake-intake-id",
+      "title": "Read a Door 2 intake's outcome.",
+      "body": "Replaces the get_contract_intake tool.\n\nGET /orgs/{org_id}/contract-step/intake/{intake_id}"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/get-orgs-org-id-door2-jobs",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/get-orgs-org-id-door2-jobs",
+      "title": "List the org's Door 2 jobs.",
+      "body": "Replaces the get_jobs tool.\n\nGET /orgs/{org_id}/door2/jobs"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/get-orgs-org-id-door2-jobs-job-id",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/get-orgs-org-id-door2-jobs-job-id",
+      "title": "Read one Door 2 job, in any state.",
+      "body": "The list's lookup by id with the job in the path: the same view, with the event tail, limits, phase and PR.\n\nGET /orgs/{org_id}/door2/jobs/{job_id}"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/post-orgs-org-id-door2-jobs-job-id-messages",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/post-orgs-org-id-door2-jobs-job-id-messages",
+      "title": "Send a message to a Door 2 job.",
+      "body": "Replaces the send_job_message tool.\n\nPOST /orgs/{org_id}/door2/jobs/{job_id}/messages"
+    },
+    {
+      "source_id": "docs:api-reference/endpoint/post-orgs-org-id-door2-jobs-job-id-stop",
+      "collection": "docs",
+      "url": "https://docs.mnemom.ai/api-reference/endpoint/post-orgs-org-id-door2-jobs-job-id-stop",
+      "title": "Stop a Door 2 job.",
+      "body": "Replaces the stop_job tool.\n\nPOST /orgs/{org_id}/door2/jobs/{job_id}/stop"
     }
   ]
 }
