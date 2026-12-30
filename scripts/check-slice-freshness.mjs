@@ -17,7 +17,7 @@
  * plus a machine-readable JSON payload. It NEVER writes any file and NEVER
  * auto-commits — it preserves the human-review contract `openapi-freshness.yml`
  * already documents; a human runs `node scripts/sync-openapi.mjs &&
- * node scripts/generate-api-reference.mjs` and opens a refresh PR.
+ * node scripts/generate-api-reference.mjs && node scripts/generate-api-reference.mjs --report` and opens a refresh PR.
  *
  * The normalization/diff logic lives in `scripts/lib/openapi-slice.mjs` — the
  * SAME lib `sync-openapi.mjs` uses — so this check can never disagree with the
@@ -220,14 +220,14 @@ stdout.write(JSON.stringify(payload, null, verbose ? 2 : 0) + "\n");
 if (verdict === "drift" && soft) {
   stderr.write(
     "check-slice-freshness: DRIFT (advisory — --soft) — run " +
-      "'node scripts/sync-openapi.mjs && node scripts/generate-api-reference.mjs' " +
+      "'node scripts/sync-openapi.mjs && node scripts/generate-api-reference.mjs && node scripts/generate-api-reference.mjs --report' " +
       "and open a refresh PR.\n",
   );
 } else if (verdict === "drift") {
   stderr.write(
     "check-slice-freshness: DRIFT — the committed slice is stale vs the live " +
       "customer surface. Run 'node scripts/sync-openapi.mjs && " +
-      "node scripts/generate-api-reference.mjs' and open a refresh PR.\n",
+      "node scripts/generate-api-reference.mjs && node scripts/generate-api-reference.mjs --report' and open a refresh PR.\n",
   );
 }
 
