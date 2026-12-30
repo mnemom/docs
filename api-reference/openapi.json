@@ -286,6 +286,10 @@
       "description": "Epics: a Canon node in develop's epic grammar, read, linted and released as Door 2 jobs ordered by their after items. DARK: gated by DOOR2_EPICS, internal until promoted."
     },
     {
+      "name": "Door 2 Jobs",
+      "description": "Door 2 jobs and contract sealing: list, read, stop and message a job; batch seal and intake of contracts. These replaced the retired control-plane MCP tools."
+    },
+    {
       "name": "Door 2 Hosted",
       "description": "The Mnemom-hosted door-two runner's setup and read routes (stored model key, run attempts, device-flow client id). DARK: gated by DOOR2_HOSTED_RUNNER, internal until promoted."
     },
@@ -120797,6 +120801,658 @@
           },
           "503": {
             "$ref": "#/components/responses/Default503OrAppAccess"
+          }
+        }
+      }
+    },
+    "/orgs/{org_id}/contract-step/batch-seal": {
+      "post": {
+        "operationId": "batchSealDoor2Contracts",
+        "summary": "Seal a batch of Door 2 job contracts.",
+        "description": "Replaces the seal_contracts tool. One confirmation seals N contracts in one transaction; each is checked and hashed as the gateway would, and the caller's write access to the repo is checked with X-GitHub-Token. Body: { \"repo\": \"owner/name\", \"source\"?: \"cli\" | \"api\" | \"mcp\", \"contracts\": [{ \"contract\": {...}, \"job_key\"?, \"source_sha256\"?, \"source_ref\"? }, ...] }. Body of the 200: { batch_id, replayed, repo, dispatch, seals: [{ seal_id, ordinal, contract_sha256, node_id, version, job_key, canon_status, canon_node_id }], jobs? }; dispatch is off or on and, when on, jobs answers each seal { seal_id, outcome: created | existing | refused | pending, session_id?, reason? }. Owner, admin or member of the org; a session credential is 403 session_credential_forbidden, no credential is 401. The org's seal budget is 429 (rate_limited with Retry-After, or a service limit), resend unchanged. 404 while Door 2 sealing is off for the org. 400 on a bad body (non-JSON is bad_request); 403 for a caller with no write access to the repo or without ownership proof; 409 idempotency_conflict for a reused key with another body; 413 payload_too_large over 1 MiB; 422 for a refused contract; 503 seal_unavailable (retry).",
+        "tags": [
+          "Door 2 Jobs"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "Client-supplied idempotency token. A retry with the same key and the same body replays the first answer."
+          },
+          {
+            "name": "X-GitHub-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The caller's own GitHub token. Read to check the caller can write to the repo, never stored."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The batch is sealed (or replayed).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenOrScopeMissingOrAppAccessOrAgentRoute"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "description": "payload_too_large: the body is over 1 MiB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailableOrAppAccess"
+          }
+        }
+      }
+    },
+    "/orgs/{org_id}/contract-step/intake": {
+      "post": {
+        "operationId": "createDoor2Intake",
+        "summary": "Send contracts through the send-back judge.",
+        "description": "The batch seal's body, with \"source\" \"api\" or \"mcp\" and, on every contract, the request it was drafted from: \"request\": { \"title\", \"body\" }. A send-back judge runs after the 202; read the outcome with GET contract-step/intake/{intake_id}. Body of the 202: { intake_id, status, replayed }; a replay or an already-decided intake answers 200 with the same fields. Owner, admin or member of the org; a session credential is 403 session_credential_forbidden, no credential is 401. The org's seal budget is 429 (rate_limited with Retry-After, or a service limit), resend unchanged. 404 while Door 2 sealing is off for the org. 400 on a bad body; 403 as on the batch seal; 409 idempotency_conflict for a reused key with another body; 413 payload_too_large over 2 MiB; 422 for a refused contract; 503 intake_unavailable or send_back_unavailable (retry).",
+        "tags": [
+          "Door 2 Jobs"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "Client-supplied idempotency token. A retry with the same key and the same body replays the first answer."
+          },
+          {
+            "name": "X-GitHub-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The caller's own GitHub token. Read to check the caller can write to the repo, never stored."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "A replay, or an intake already decided.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The intake is recorded and being judged.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenOrScopeMissingOrAppAccessOrAgentRoute"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "description": "payload_too_large: the body is over 2 MiB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailableOrAppAccess"
+          }
+        }
+      }
+    },
+    "/orgs/{org_id}/contract-step/intake/{intake_id}": {
+      "get": {
+        "operationId": "getDoor2Intake",
+        "summary": "Read a Door 2 intake's outcome.",
+        "description": "Replaces the get_contract_intake tool. Body: { intake_id, status, repo, source, contract_count, ..., seals? }. status is judging, send_back, accepted or unavailable; every status but judging is terminal, so a poll never sees it change. send_back carries send_back: [{ index, ... }] and seals nothing; accepted carries the seals; unavailable carries unavailable_code. Owner, admin or member of the org; a session credential is 403 session_credential_forbidden, no credential is 401. The org's seal budget is 429 (rate_limited with Retry-After, or a service limit), resend unchanged. 404 while Door 2 sealing is off for the org. 404 intake_not_found for an unknown, malformed or other-org id. 503 intake_unavailable (retry).",
+        "tags": [
+          "Door 2 Jobs"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "intake_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The intake id from POST contract-step/intake. An unknown, malformed or other-org id is one 404 intake_not_found."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The intake.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenOrAppAccessOrAgentRoute"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailableOrAppAccess"
+          }
+        }
+      }
+    },
+    "/orgs/{org_id}/door2/jobs": {
+      "get": {
+        "operationId": "listDoor2Jobs",
+        "summary": "List the org's Door 2 jobs.",
+        "description": "Replaces the get_jobs tool. Any member of the org lists every Door 2 job of the org, issue-sealed jobs included (an owner API key only in its own org). Auth: a person's credential (login or personal API key) or an owner API key for this org; a machine credential is 403 machine_principal_refused, no credential is 401. Query: job (a job id, a GitHub issue URL or a PR URL; a job id finds the job in any state), repo (owner/name), state (active, waiting, ended, all, or one exact state; default active, or all for a job id), limit (1 to 50, default 20), cursor (the next_cursor of an earlier answer), epic (an epic node id, only where Door 2 epics are on). Body: { jobs: [...], truncated?: true, next_cursor?: string }, newest first; each job carries its state, wait, needs_you, limits, spend, phase and PR. A bad query value is 400 invalid_query naming the field. 422 pr_lookup_unavailable for a PR URL in job (a job cannot be found by its PR yet); 422 epic_too_large for an epic with more jobs than one list answers. 404 (the unknown-route answer) while the cell's durable routes are off. A caller who is not a member of the org, a key minted in another org, a malformed job id and an unknown job all answer one 404 not_found. 503 unavailable when a read fails (retry).",
+        "tags": [
+          "Door 2 Jobs"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "job",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 20
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "epic",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The jobs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenOrAppAccessOrAgentRoute"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailableOrAppAccess"
+          }
+        }
+      }
+    },
+    "/orgs/{org_id}/door2/jobs/{job_id}": {
+      "get": {
+        "operationId": "getDoor2Job",
+        "summary": "Read one Door 2 job, in any state.",
+        "description": "The list's lookup by id with the job in the path: the same view, with the event tail, limits, phase and PR. Query parameters are not read. Body: { job }. Auth: a person's credential (login or personal API key) or an owner API key for this org; a machine credential is 403 machine_principal_refused, no credential is 401. 404 (the unknown-route answer) while the cell's durable routes are off. A caller who is not a member of the org, a key minted in another org, a malformed job id and an unknown job all answer one 404 not_found. 503 unavailable when a read fails (retry).",
+        "tags": [
+          "Door 2 Jobs"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The job id: the seal id of its contract, as `seals[].seal_id` on the batch seal."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The job.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenOrAppAccessOrAgentRoute"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailableOrAppAccess"
+          }
+        }
+      }
+    },
+    "/orgs/{org_id}/door2/jobs/{job_id}/messages": {
+      "post": {
+        "operationId": "sendDoor2JobMessage",
+        "summary": "Send a message to a Door 2 job.",
+        "description": "Replaces the send_job_message tool. Body: { \"text\": string, \"idempotency_key\"?: string }; the same idempotency_key gives the same inbox id. Only the sealer may message the job: another member who can see it is 403 not_job_owner. A job parked on blocked, ci or review is woken by the message where the cell wakes them. Body: { inbox_id, status, job_id, wake: \"none\" | \"queued\" | \"cleared\" }. 409 job_not_started when the job has no session yet. 422 durable_inbox_body_invalid for a body the inbox refuses. Auth: a person's credential (login or personal API key) or an owner API key for this org; a machine credential is 403 machine_principal_refused, no credential is 401. 404 (the unknown-route answer) while the cell's durable routes are off. A caller who is not a member of the org, a key minted in another org, a malformed job id and an unknown job all answer one 404 not_found. 503 unavailable when a read fails (retry).",
+        "tags": [
+          "Door 2 Jobs"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The job id: the seal id of its contract, as `seals[].seal_id` on the batch seal."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The message was accepted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenOrScopeMissingOrAppAccessOrAgentRoute"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailableOrAppAccess"
+          }
+        }
+      }
+    },
+    "/orgs/{org_id}/door2/jobs/{job_id}/stop": {
+      "post": {
+        "operationId": "stopDoor2Job",
+        "summary": "Stop a Door 2 job.",
+        "description": "Replaces the stop_job tool. Body: { \"reason\": \"<one line, 1 to 200 characters>\" }, else 400 invalid_body. The sealer, or an org owner or admin, may stop it; another member who can see the job is 403 not_job_owner. Idempotent: a job already ended answers 200 with already: true. Body: { job_id, state, already, stopped_at }. 409 job_not_started when the job has no session yet (retry in a minute). Auth: a person's credential (login or personal API key) or an owner API key for this org; a machine credential is 403 machine_principal_refused, no credential is 401. 404 (the unknown-route answer) while the cell's durable routes are off. A caller who is not a member of the org, a key minted in another org, a malformed job id and an unknown job all answer one 404 not_found. 503 unavailable when a read fails (retry).",
+        "tags": [
+          "Door 2 Jobs"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The job id: the seal id of its contract, as `seals[].seal_id` on the batch seal."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The job's state after the stop.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenOrScopeMissingOrAppAccessOrAgentRoute"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailableOrAppAccess"
           }
         }
       }
