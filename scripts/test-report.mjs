@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, writeFileSync, mkdirSync, readFileSync, copyFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync, mkdirSync, readFileSync, copyFileSync, cpSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -26,6 +26,8 @@ function runReport(ops) {
   }
   writeFileSync(join(dir, "api-reference", "openapi.json"), JSON.stringify(spec));
   copyFileSync(SCRIPT, join(dir, "scripts", "generate-api-reference.mjs"));
+  // The generator imports ./lib/api-reference-drift.mjs and its own imports.
+  cpSync(join(__dirname, "lib"), join(dir, "scripts", "lib"), { recursive: true });
 
   execFileSync(process.execPath, [
     join(dir, "scripts", "generate-api-reference.mjs"),

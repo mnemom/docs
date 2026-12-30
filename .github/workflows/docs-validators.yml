@@ -60,6 +60,15 @@ name: Docs quality validators
 #     slugger change reaches it. Merged without a workflow until now.
 #   - its --self-test: the row-class fixtures plus the real page.
 #
+# Also wired here (docs#844 follow-up): the grounding-corpus and coverage gates.
+#   - check:grounding-corpus: every trusted grounding source resolves to a page
+#     in docs.json navigation; its --self-test runs as its own step.
+#   - check:api-reference-coverage: every non-excluded OpenAPI op is covered by
+#     an api-reference page directive; its --self-test runs as its own step.
+#   - coverage manifest current: regenerating api-reference/.coverage-manifest.json
+#     with `generate-api-reference.mjs --report` leaves a clean git diff.
+#   - test:report: node:test suite for the coverage report.
+#
 # All 4 scripts use only Node built-ins (confirmed by reading their imports),
 # so no `npm ci` step is needed — mirrors the `check:redirects` / `check:nav-
 # pages` / `check:nav-coverage` steps in mintlify-ci.yml. Each runs as its own
@@ -137,6 +146,36 @@ jobs:
 
       - name: Test api-reference generator
         run: npm run test:api-reference
+
+      # docs#844 follow-up: every trusted grounding-corpus source resolves to a
+      # page in docs.json navigation (Node built-ins only).
+      - name: Check grounding corpus
+        run: npm run check:grounding-corpus
+
+      # docs#844 follow-up: every non-excluded OpenAPI op is covered by an
+      # api-reference page directive (Node built-ins only).
+      - name: Check api-reference coverage
+        run: npm run check:api-reference-coverage
+
+      # docs#844 follow-up: api-reference/.coverage-manifest.json is what
+      # `generate-api-reference.mjs --report` writes now. Regenerate it and
+      # require a clean diff on that file.
+      - name: Check coverage manifest is current
+        run: |
+          node scripts/generate-api-reference.mjs --report
+          if ! git diff --exit-code -- api-reference/.coverage-manifest.json; then
+            echo "::error::api-reference/.coverage-manifest.json is stale. Run 'node scripts/generate-api-reference.mjs --report' and commit the result."
+            exit 1
+          fi
+
+      - name: Self-test grounding corpus check
+        run: node scripts/check-grounding-corpus.mjs --self-test
+
+      - name: Self-test api-reference coverage check
+        run: node scripts/check-api-reference-coverage.mjs --self-test
+
+      - name: Test coverage report
+        run: npm run test:report
 
       # MNE-9916: annotated pages agree with the vendored code facts
       # (Node built-ins only).
