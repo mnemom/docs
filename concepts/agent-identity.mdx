@@ -221,9 +221,33 @@ mnemom agent claim <mnm-id> --org acme --key "$AGENT_PROVIDER_KEY" --name my-age
 
 ### When the API key rotates
 
-`agent_hash` is keyed by `apiKey`, so rotating the upstream provider key rotates the identity of every agent registered under it. The supported migration path is:
+{/* update when mnemom-api#8409 ships */}
 
-1. Use [`POST /v1/agents/{id}/rekey`](/api-reference/endpoint/post-agents-agent-id-rekey) to update the agent's `agent_hash` to the value derived from the new key, while preserving the agent's `mnm-*` ID + history.
-2. Or — for fleets where the old agents are disposable — tombstone them via [`DELETE /v1/agents/{id}`](/api-reference/endpoint/delete-agents-agent-id) and re-register with the new key.
+`agent_hash` is keyed by `apiKey`, so a request made with a new provider key hashes to a different agent. What keeps your existing agent is your **Mnemom API key**:
 
-A robust provisioning flow uses the latter pattern: the provision script detects orphans (existing agents whose `agent_hash` doesn't match the canonical formula under the current key) and tombstones them before re-creating.
+- **With `mnemom agent`**, there is nothing to do. The launcher sends your Mnemom API key with every request, and when the new provider key has no agent of its own yet, the gateway serves the agent you already claimed under the same name, with its `mnm-*` ID and history.
+- **Calling the gateway directly**, send your Mnemom API key in the `x-mnemom-api-key` header next to the new provider key and the same `x-mnemom-agent` name. The gateway then serves the agent you claimed under that name instead of creating a new, unclaimed one. Send it from the first request with the new key: if the new key has already created an agent under that name, the gateway serves that one.
+- **Fleets where the old agents are disposable** can tombstone them with [`DELETE /v1/agents/{id}`](/api-reference/endpoint/delete-agents-agent-id) and register again with the new key.
+
+A robust provisioning flow uses the last pattern: the provision script detects orphans (existing agents whose `agent_hash` doesn't match the canonical formula under the current key) and tombstones them before re-creating.
+
+### Two people on one Mnemom account
+
+Everything `mnemom agent` does runs as the person signed in to the CLI: the default agent name (`agent-<your login handle>`), the agents it claims and the µ it bills. If two people share one Mnemom login, they share one agent and one record.
+
+- **A second person** should sign in as themselves on their own machine:
+
+  ```bash
+  mnemom logout
+  mnemom login     # sign in with your own Mnemom account
+  mnemom whoami    # check who is signed in
+  ```
+
+  Their next `mnemom agent` launch uses their own `agent-<handle>` agent, claimed into their own org.
+- **A deliberately separate agent** under the same login gets its own name:
+
+  ```bash
+  mnemom agent my-session --agent <new-name>
+  ```
+
+  The new name is claimed into your org on its first launch and keeps its own history from then on.

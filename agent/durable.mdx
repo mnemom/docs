@@ -1,0 +1,150 @@
+---
+title: "Durable agent (preview)"
+description: "A named Mnemom Agent session that keeps working when you walk away. A host daemon brings it back after a crash or reboot. Set up with one command."
+sidebarTitle: "Durable agent"
+icon: "infinity"
+---
+
+A durable agent is a named Mnemom Agent session that keeps working when you walk away. A host daemon on your machine keeps it running, brings it back after a crash or reboot, and delivers what you send it from the terminal, Slack or your phone. It asks you only when it needs a decision.
+
+The durable agent is an invitation-only preview. It may change between releases.
+
+<Tip>
+**Have your agent set it up**
+
+```text
+Set me up on the Mnemom durable agent by following https://docs.mnemom.ai/agent/for-agents
+```
+</Tip>
+
+## Set up
+
+<Info>
+**Who can do this:** during the invitation-only preview, enrolling your own machine as a host is limited to the accounts Mnemom has turned it on for, even when durable is on for your org. If `mnemom agent host install` refuses with `not_entitled`, signing in again won't help: contact Mnemom at support@mnemom.ai. Durable is turned on per org, by invitation: an invitation sent to you turns it on for your personal org, and one sent for a team org needs an owner or admin of that org to redeem it. Making a machine a runner for the whole org (`mnemom agent host enroll --scope org`) needs an owner or admin. If you use a team org, run `mnemom org use <slug>` first: the machine joins the org you're using, and a session runs only on a host in its own org. See [Orgs and roles](/agent/orgs).
+</Info>
+
+```bash
+mnemom agent setup durable
+```
+
+One command, four steps. Each step shows `✓` done, `✗` needs you, or `·` to do. Run it again to pick up where it stopped.
+
+1. **Agent.** Signs you in and sets up Mnemom Agent if that's not done yet.
+2. **Plan.** Checks durable is on for your org. If it isn't, it tells you how to accept your invitation. If your invitation went to another of your orgs, switch to it with `mnemom org use`.
+3. **Sessions.** Turns durable sessions on for this machine.
+4. **Host.** Enrolls this machine into the org you're using (it names the org, and you approve a code in your browser) and installs the host daemon: a LaunchAgent on macOS, a systemd user service on Linux, a scheduled task on Windows.
+
+## Start one
+
+```bash
+mnemom agent fix-login        # starts fix-login, or picks it up again
+```
+
+Lock it, and it keeps going after you close the terminal.
+
+## Name and lock a session
+
+Start or continue a named session with `mnemom agent <name>`:
+
+```bash
+mnemom agent fix-login            # starts fix-login, or continues it if it is still open
+mnemom agent fix-login --new      # always starts a fresh session under that name
+```
+
+A name is at most 64 characters, cannot start with `-`, and cannot be a reserved verb: `sessions`, `show`, `setup`, `doctor`, `config`, `list`, `claim`, `move`, `export`, `help`, `invite`, `lock`, `done`, `kill`, `pause`, `resume`, `amend`, `host`, `containment` or `handoff`.
+
+A session you start this way is **tracked**: it runs in your terminal and is recorded like any other session. To make it durable, lock it:
+
+```bash
+mnemom agent lock fix-login
+```
+
+`lock` checks the following before it locks anything, and prints the fix for whichever check fails:
+
+- The session runs in the root of a git repository, and Claude Code already trusts that directory.
+- The session has had its first turn.
+- This machine has an enrolled host daemon (the Host step of `mnemom agent setup durable`).
+- Your Mnemom account has a passkey or an authenticator app (TOTP). A code sent by email does not count.
+- For a GitHub repository you can push to, the default branch has branch protection or an active ruleset. A ruleset in `evaluate` mode does not count, and remotes other than github.com fail this check.
+- Durable sessions are enabled for your org.
+
+If the session is running, `lock` hands it to the daemon rather than starting a second copy. When it succeeds it prints the session's rules, budget and agent, and this note:
+
+> Here the session acts with your account's access on this machine. Never-rules and holds are tripwires, not walls; a container is the recommended home for work on its own.
+
+Once an agent has a locked session, its plain keys stop working and it becomes durable-only. If the agent already has other live sessions, lock with `--own-agent` to move the locked session to an agent of its own.
+
+You can also have the launcher lock sessions for you. Set `durable = ask` in your launcher settings to be asked `Make <name> durable? [y/N]` on each launch, or `durable = always` to lock every launch. The default is `off`.
+
+`mnemom agent sessions adopt` hands every running tracked session on this machine to the daemon at once. It shows one table and asks once per agent. `--dry-run` shows what it would do.
+
+## Talk to a locked session
+
+A locked session has no terminal you can type into. Use these instead:
+
+```bash
+mnemom agent sessions send fix-login "Also cover the logout path"
+echo "..." | mnemom agent sessions send fix-login -      # read the message from stdin
+mnemom agent sessions questions fix-login                 # list its open questions
+mnemom agent sessions answer fix-login latest 1           # answer the newest open question with option 1
+```
+
+**`sessions send`** queues a message. The daemon delivers it as the session's next prompt once the session is idle. A message is 1 to 16,384 bytes, and an undelivered message expires after 7 days.
+
+**`sessions questions`** lists the questions the session asked. When a locked session asks a question, Mnemom records it instead of showing a dialog nobody would see. `--all` also lists answered, dismissed and expired questions. A question expires 24 hours after it is asked.
+
+**`sessions answer <name> <id|latest> <choice>...`** answers one question. Give one choice per question in the ask, in order. A choice is an option number (`1`, or `1,3` for a question that allows several), an option label, or free text. `--dismiss` dismisses the question instead. If the session is waiting, it takes the answer at once; otherwise the answer reaches it as its next message.
+
+**`sessions senders list|add|remove <name>`** manages the other agents allowed to send to the session (up to 32).
+
+## Pause, resume, end and amend
+
+```bash
+mnemom agent pause fix-login
+mnemom agent resume fix-login        # the host daemon picks it up again
+mnemom agent done fix-login          # end it as completed
+mnemom agent kill fix-login          # end it as killed
+mnemom agent amend fix-login --budget 50 --turns 200
+mnemom agent sessions unlock fix-login   # return it to a tracked session
+```
+
+- Only the person who started the session can run these. An org admin who is not the owner can stop the whole agent with `mnemom agent containment pause <agent>`.
+- `pause` and `resume` apply to locked sessions only.
+- `done` and `kill` also work on a tracked session, and stop its local process.
+- A session that has ended cannot be changed.
+- Repeating a verb that already applied prints `no change`.
+- `amend` takes `--budget <usd>` and `--turns <n>`. Lowering a limit applies at once, and `--turns` can only lower. Raising the budget needs your approval in the browser (a device step: the CLI prints a URL and a code), and the session must not be paused. There is no default budget; a budget applies only if you set one.
+- `sessions unlock` also needs a device step.
+
+`pause`, `resume`, `done`, `kill`, `amend`, `lock` and the `sessions` message verbs take `--json`.
+
+## The host daemon
+
+```bash
+mnemom agent host install     # reinstall: enroll this machine if needed, then install and load the daemon
+mnemom agent host status      # the daemon, its lock and its sessions
+mnemom agent host renew       # renew this machine's grant (device step)
+mnemom agent host uninstall   # unload the daemon; sessions keep running and the machine stays enrolled
+mnemom agent host enroll      # enroll only; --scope org makes the machine a runner for your org
+```
+
+- What starts the daemon and restarts it if it exits depends on the platform. On macOS it is a user LaunchAgent (`~/Library/LaunchAgents/ai.mnemom.agent-host.default.plist`). On Linux it is a systemd user service (in `~/.config/systemd/user`). On Windows it is a Task Scheduler task in your own account, started when you log on.
+- Inside WSL the default is the Linux one, the systemd user service. WSL stops an idle distro, and that service with it, so `mnemom agent host install --windows-task` adds a Windows scheduled task instead. It starts the distro and the daemon when you log on to Windows and keeps them running. `host status` and `host uninstall` then use that task.
+- On macOS and Linux it runs your locked sessions in its own tmux server and never touches your other tmux sessions. On Windows each session runs in the Windows pseudo console (ConPTY), with no tmux or WSL to install.
+- It needs `claude` on your `PATH`, or `MNEMOM_AGENT_CLI` set to its absolute path.
+- It checks for work every 10 seconds and starts up to 4 sessions at once.
+- A session that fails to start 3 times in a row is suspended; `mnemom agent resume <name>` clears it.
+- A machine's grant lasts 30 days. Renew it with `mnemom agent host renew`.
+- The daemon logs to `~/.mnemom/durable/logs/daemon.log`.
+- If durable sessions are turned off in `~/.mnemom/config.json`, the daemon stays idle.
+
+`mnemom agent doctor` adds durable checks when durable sessions are on: MFA, and branch protection for the repositories of up to five open sessions. It changes nothing.
+
+## Webhooks
+
+A locked session's turns run with nobody watching. When the gateway refuses or holds one of them for your review, Mnemom sends a `durable.turn.refused` or `durable.turn.held` webhook event. See [Durable sessions events](/api-reference/webhook-events).
+
+## See also
+
+- [Mnemom agent](/agent/sessions)
+- [CLI reference](/gateway/cli)

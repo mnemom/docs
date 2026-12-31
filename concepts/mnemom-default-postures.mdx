@@ -15,10 +15,26 @@ The three are:
 | Posture | When to choose | Cadence | Stricter than Standard? | Looser than Standard? |
 |---|---|---|---|---|
 | [**Standard**](#standard) | Default starting point. Sensible for most fleets. | 10 min | — | — |
-| [**High-Compliance**](#high-compliance) | Banking, healthcare, regulated industries. | 5 min | Tighter thresholds, faster cadence, louder severity, reputation-weighted fault-line analysis | — |
-| [**Low-Latency**](#low-latency) | Real-time agent UX where observability cost matters. | 30 min | — | Permissive thresholds, slower cadence, lower severity, cluster-partition pattern off |
+| [**High-Compliance**](#high-compliance) | Banking, healthcare, regulated industries. | 5 min | Tighter thresholds, faster cadence, louder severity | — |
+| [**Low-Latency**](#low-latency) | Fleets that want fewer, quieter signals. | 30 min | — | Permissive thresholds, slower cadence, lower severity, cluster-partition pattern off |
 
 This page explains the rationale behind each default and provides the decision criteria for choosing between them.
+
+## Postures run in the background
+
+A posture never touches your agents' requests. Its checks run in Mnemom's background observer, on a schedule, against each team's agents and their alignment cards. What a check finds becomes a [governance signal](/concepts/governance-signals) (and a webhook, if you subscribe to one); it is never added to an agent's prompt. So no posture, Low-Latency included, changes request latency or the model cost of a request. The choice between postures is about how often the checks run, what makes them fire and how loudly they report.
+
+A team needs at least two agents for its checks to run.
+
+### Reading cadence and severity
+
+The portal's posture cards show each check's cadence and severity in short form.
+
+| Field | Meaning |
+|---|---|
+| **Cadence** (`cadence_seconds`) | The time between sweeps of that check for a team: the observer runs the check again once this much time has passed since its last sweep. The portal shows it in minutes, so `10m` is `600` seconds: one sweep every 10 minutes at most. |
+| **Severity** (`severity_on_fire`) | How loud the governance signal is when the check fires: `low`, `medium`, `high` or `critical`. Signals show `low` as `info` and `medium` as `warn`. A fault-line signal takes the higher of this value and the finding's own severity. |
+| **Severity floor** (`fault_line.severity_floor`) | Fault-line checks only: the lowest finding severity that raises a signal. A lower floor means more signals. |
 
 ## Standard
 
@@ -39,7 +55,7 @@ Standard is the **cascade-closure floor** for every team in every org. Even when
 | `fault_line.enabled` | true |
 | `fault_line.cadence_seconds` | 600 |
 | `fault_line.severity_floor` | high |
-| `fault_line.use_reputation_scores` | true |
+| `fault_line.use_reputation_scores` | true (see note below) |
 | `fault_line.severity_on_fire` | high |
 | `fleet.enabled` | true |
 | `fleet.cadence_seconds` | 600 |
@@ -47,6 +63,10 @@ Standard is the **cascade-closure floor** for every team in every org. Even when
 | `fleet.patterns.min_pair_score_below` | 0.5 |
 | `fleet.patterns.cluster_partition` | true |
 | `fleet.severity_on_fire` | medium |
+
+<Note>
+The fault-line check does not weight its analysis by reputation scores today. `fault_line.use_reputation_scores` is stored with the posture, but changing it has no effect on what the check finds.
+</Note>
 
 ### Rationale
 
@@ -65,7 +85,7 @@ If you don't know which posture to pick, **Standard is the right answer.**
 | `coherence.cadence_seconds` | 300 | 2× faster |
 | `coherence.fire_on.pairwise_governance_floor_below` | 0.7 | Tighter — fires earlier |
 | `coherence.fire_on.conflict_edge_count_exceeds` | 1 | Any conflict edge fires |
-| `coherence.severity_on_fire` | high | Louder advisory |
+| `coherence.severity_on_fire` | high | Louder signal |
 | `fault_line.cadence_seconds` | 300 | 2× faster |
 | `fault_line.severity_floor` | medium | More findings actionable |
 | `fault_line.use_reputation_scores` | true | (same — already on in Standard) |
@@ -78,13 +98,13 @@ Other settings unchanged.
 
 ### Rationale
 
-High-Compliance assumes that *false negatives are unacceptable*. Tighter thresholds mean more advisories — that's the trade. Cadence is faster (5 minutes) so anomalies surface within minutes, not tens of minutes. Severity floors are lower (more findings cross the bar). Severity-on-fire is one notch up across all axes — when something fires, it's loud.
+High-Compliance assumes that *false negatives are unacceptable*. Tighter thresholds mean more signals — that's the trade. Cadence is faster (5 minutes) so anomalies surface within minutes, not tens of minutes. Severity floors are lower (more findings cross the bar). Severity-on-fire is one notch up across all axes — when something fires, it's loud.
 
 If your fleet is subject to SOC 2, HIPAA, EU AI Act, banking regulations, or any framework that mandates documented detection coverage, **start with High-Compliance** (then clone and tune to your specific requirements).
 
 ## Low-Latency
 
-**Posture ID:** `tp-platform-low-latency` · **When to pick:** Real-time agent UX surfaces where observability overhead competes with response latency.
+**Posture ID:** `tp-platform-low-latency` · **When to pick:** Fleets where a missed signal is cheap to recover from and you want fewer, quieter signals. Despite the name, it does not make requests faster: no posture adds latency to a request (see [Postures run in the background](#postures-run-in-the-background)).
 
 ### Detection coverage
 
@@ -97,7 +117,7 @@ If your fleet is subject to SOC 2, HIPAA, EU AI Act, banking regulations, or any
 | `coherence.severity_on_fire` | low | Quieter |
 | `fault_line.cadence_seconds` | 1800 | 3× slower |
 | `fault_line.severity_floor` | critical | Only critical findings surface |
-| `fault_line.use_reputation_scores` | false | Reputation modulation off |
+| `fault_line.use_reputation_scores` | false | No effect today (see the note under Standard) |
 | `fault_line.severity_on_fire` | medium | Quieter |
 | `fleet.cadence_seconds` | 1800 | 3× slower |
 | `fleet.patterns.min_pair_score_below` | 0.3 | Looser |
@@ -106,9 +126,9 @@ If your fleet is subject to SOC 2, HIPAA, EU AI Act, banking regulations, or any
 
 ### Rationale
 
-Low-Latency assumes that *false positives compound a UX cost more than false negatives compound a risk cost*. Slower cadence (30 minutes), permissive thresholds, lower severity-on-fire, and cluster-partition detection turned off — together, this minimizes advisory pressure on agents that are operating in latency-sensitive modes.
+Low-Latency assumes that *a noisy signal feed costs your operators more than a missed signal costs you*. Slower cadence (30 minutes), permissive thresholds, lower severity-on-fire, and cluster-partition detection turned off — together, this keeps the signal feed short and quiet.
 
-This posture is **not** suitable for compliance-driven fleets. It's suitable for: real-time chat agents where every advisory injection adds latency to the user, gaming or live-event agents where missed signals are recoverable, low-stakes internal tools.
+This posture is **not** suitable for compliance-driven fleets. It's suitable for: gaming or live-event agents where missed signals are recoverable, and low-stakes internal tools.
 
 ## Choosing — a decision matrix
 
@@ -116,7 +136,7 @@ This posture is **not** suitable for compliance-driven fleets. It's suitable for
 |---|---|
 | Is general-purpose, mid-stakes, or you're unsure | **Standard** |
 | Is regulated (SOC 2, HIPAA, banking, EU AI Act, etc.) | **High-Compliance** (then customize) |
-| Operates in latency-sensitive surfaces (real-time chat, live events) | **Low-Latency** (with caveats — review before adopting) |
+| Is low-stakes, and you want fewer, quieter signals | **Low-Latency** (with caveats — review before adopting) |
 | Has multiple sub-populations with different needs | Mix: assign different postures to different teams |
 
 ## Customization workflow

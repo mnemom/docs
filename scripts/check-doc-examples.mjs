@@ -407,7 +407,7 @@ try {
     console.log(drift.summaryLine);
     if (!drift.byteEqual) {
       console.log(
-        "  ↑ committed slice differs from live — run 'node scripts/sync-openapi.mjs && node scripts/generate-api-reference.mjs' and open a refresh PR (blocking check: scripts/check-slice-freshness.mjs).",
+        "  ↑ committed slice differs from live — run 'node scripts/sync-openapi.mjs && node scripts/generate-api-reference.mjs && node scripts/generate-api-reference.mjs --report' and open a refresh PR (blocking check: scripts/check-slice-freshness.mjs).",
       );
     }
   } else {

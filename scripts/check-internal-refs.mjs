@@ -39,6 +39,12 @@ const RULES = [
   { label: "internal tooling path", re: /emps\.|packages\/core/i },
   { label: "internal tracker ref (UC-N / mnemom-platform#N / AEGIS-N)", re: /UC-[0-9]|mnemom-platform#[0-9]|\bAEGIS-[0-9]{1,3}\b/i },
   { label: "internal decision-record ref (ADR-NNN)", re: /ADR-[0-9]{3}/i, mdxOnly: true },
+  // Report-only (MNE-11616): the live customer spec still carries internal Linear
+  // ids in its prose (166 in the slice on 2026-12-30, e.g. the two /auth/idp/claim
+  // routes whose whole description is "MNE-11067."). They are reported as warnings,
+  // not failures, so a re-sync cannot turn main red. Scrub them in mnemom-api,
+  // re-sync, then drop `reportOnly` to make this rule blocking.
+  { label: "internal Linear id (MNE-N)", re: /\bMNE-[0-9]+\b/, reportOnly: true },
 ];
 
 // Grandfather list for live leaks in the committed slice (synced from the deployed
@@ -56,6 +62,7 @@ const SPEC_ALLOWLIST = new Set([
 ]);
 
 const findings = []; // {surface, loc, label, token}
+const warnings = []; // report-only rule hits, same shape
 const allowlistHits = new Set();
 
 function scan(loc, text, surface) {
@@ -71,7 +78,7 @@ function scan(loc, text, surface) {
           continue;
         }
       }
-      findings.push({ surface, loc, label: rule.label, token });
+      (rule.reportOnly ? warnings : findings).push({ surface, loc, label: rule.label, token });
     }
   }
 }
@@ -134,8 +141,18 @@ if (SELFTEST) {
     ["allows STIX aegis-2026 id in spec", "spec", "ex", "extension-definition--mnemom-aegis-2026-05", false],
     ["allows ADR-NNN in spec (mdxOnly rule)", "spec", "d", "idempotency per ADR-023", false],
     ["catches ADR-NNN in mdx", "mdx", "f:3", "see ADR-023 for details", true],
+    // MNE-11616: MNE ids are report-only, so they never fail the gate.
+    ["MNE-N is report-only in spec (no failure)", "spec", "d", "MNE-11067.", false],
+    ["MNE-N is report-only in mdx (no failure)", "mdx", "f:4", "fixed in MNE-42", false],
   ];
   let pass = 0;
+  // report-only rule still records a warning (both poles: MNE-N warns, ordinary prose does not)
+  warnings.length = 0;
+  scan("d", "see MNE-11067 for context", "spec");
+  scan("d", "MNEMONIC-12 and mne-ish words", "spec");
+  const warnOk = warnings.length === 1 && warnings[0].token === "MNE-11067";
+  console.log(`  ${warnOk ? "✓" : "✗"} MNE-N report-only rule records exactly one warning`);
+  if (warnOk) pass++;
   for (const [name, surface, loc, text, shouldHit] of cases) {
     findings.length = 0;
     scan(loc, text, surface);
@@ -149,7 +166,7 @@ if (SELFTEST) {
   scanSpec({ components: { securitySchemes: { Foo: { description: "token at op://vault/secret" } } } }, "$");
   const walkOk = findings.some((f) => f.label.includes("1Password"));
   console.log(`  ${walkOk ? "✓" : "✗"} recursive walk catches op:// in components.securitySchemes`);
-  let total = cases.length + 1;
+  let total = cases.length + 2;
   if (walkOk) pass++;
   // localized-page coverage (issue #297): the .mdx walk recurses from ROOT, so it
   // must reach the localized trees (fr/, es/). Prove the full-tree walk actually
@@ -186,6 +203,11 @@ if (allowlistHits.size) {
 if (stale.length) {
   process.stderr.write(`⚠ ${stale.length} stale SPEC_ALLOWLIST entr(ies) no longer present — safe to remove:\n`);
   for (const fp of stale) process.stderr.write(`    ${fp}\n`);
+}
+if (warnings.length) {
+  const n = {};
+  for (const w of warnings) n[`${w.surface} · ${w.label}`] = (n[`${w.surface} · ${w.label}`] || 0) + 1;
+  for (const [k, c] of Object.entries(n)) process.stderr.write(`::warning::${c} report-only match(es): ${k} (scrub at source, MNE-11616)\n`);
 }
 if (findings.length) {
   const byLabel = {};
