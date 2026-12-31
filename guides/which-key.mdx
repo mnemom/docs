@@ -1,0 +1,88 @@
+---
+title: "Which key do I need"
+description: "The key, scopes and environment variable for each way of calling Mnemom: a server pipeline through the gateway, headless mnemom agent, CI and contracted agents."
+sidebarTitle: "Which key"
+icon: "key"
+keywords: ["api key", "scopes", "gateway", "openai", "router", "server pipeline", "headless", "CI", "insufficient_scope", "402", "MNEMOM_API_KEY", "MNEMOM_AGENT_MNEMOM_KEY"]
+---
+
+A Mnemom API key (`mnm_…`) is not your model provider's key. Your OpenAI or Anthropic key pays for the model. The Mnemom key says who you are to Mnemom. To create either kind, see [API Keys](/guides/api-keys#creating-a-key).
+
+| You are | Mnemom key and scopes | Where it goes | Who can create it |
+| --- | --- | --- | --- |
+| Calling [`/openai`](#server-pipeline-no-coding-agent) from your server | Organization key, `gateway`. Optional on this route, but send it. | Header `x-mnemom-api-key` | Any member of the org (`gateway` only) |
+| Calling [`/router`](/gateway/router-cross-dialect) from your server | Organization key, `gateway`. Required. | Header `x-mnemom-api-key` | Any member of the org (`gateway` only) |
+| Running [`mnemom agent`](/agent/sessions) with no browser | Organization or personal key, `api:read` and `api:write` (the default set has both) | `MNEMOM_API_KEY` | Organization: owner or admin. Personal: you. |
+| Running `mnemom agent` in CI | The same as headless | `MNEMOM_API_KEY` | The same as headless |
+| Setting up [contracted agents](/agent/contracted) from a script | Organization key with the default scopes | `MNEMOM_API_KEY` | Owner or admin |
+
+You do not need a Mnemom key on a machine where you have run `mnemom login`. Contracted agent jobs get their own Mnemom key from Mnemom, so you do not store one for them.
+
+Besides the Mnemom key, you need:
+
+- **`/openai`:** your OpenAI key in `Authorization: Bearer`.
+- **`/router`:** your OpenAI key in `x-mnemom-egress-key`, and a placeholder in `x-api-key`.
+- **`mnemom agent`:** a Claude login or an Anthropic key (`ANTHROPIC_API_KEY`). See [Sign-in options](/agent/sign-in). This is also true with `--provider openai`, which needs your OpenAI key (`OPENAI_API_KEY`) as well.
+
+### `MNEMOM_API_KEY` and `MNEMOM_AGENT_MNEMOM_KEY`
+
+- `MNEMOM_API_KEY` is what the `mnemom` CLI uses for its own calls to `api.mnemom.ai`: it reads your org and balance and mints a short-lived, gateway-only key for each session. It needs `api:read` and `api:write`.
+- `MNEMOM_AGENT_MNEMOM_KEY` is the machine's Mnemom key for gateway traffic. It needs only `gateway`. It does not replace `MNEMOM_API_KEY` or `mnemom login`. A subscription launch with neither this variable nor a saved key mints one itself.
+
+A key with only `gateway` cannot call `api.mnemom.ai`. The API answers `403 insufficient_scope`. Use it for gateway traffic only.
+
+## Server pipeline, no coding agent
+
+If your code calls a model directly, for example text and images in and text out, you do not need `mnemom agent`. Point your OpenAI client at the gateway:
+
+| Setting | Value |
+| --- | --- |
+| Base URL | `https://gateway.mnemom.ai/openai/v1` |
+| `Authorization` | `Bearer <your OpenAI key>` |
+| `x-mnemom-agent` | A stable name for this pipeline, such as `invoice-reader` |
+| `x-mnemom-api-key` | An organization key with `gateway` |
+
+```bash
+curl -i https://gateway.mnemom.ai/openai/v1/chat/completions \
+  -H "Authorization: Bearer $OPENAI_API_KEY" \
+  -H "x-mnemom-agent: invoice-reader" \
+  -H "x-mnemom-api-key: $MNEMOM_GATEWAY_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "'"$OPENAI_MODEL"'",
+    "messages": [{
+      "role": "user",
+      "content": [
+        {"type": "text", "text": "What is the total on this invoice?"},
+        {"type": "image_url", "image_url": {"url": "https://example.com/invoice.png"}}
+      ]
+    }]
+  }'
+```
+
+`MNEMOM_GATEWAY_KEY` and `OPENAI_MODEL` are names chosen for this example. The request and response are OpenAI's own format. The response header `x-mnemom-agent` carries the agent ID (`mnm-…`): log it.
+
+The gateway registers an agent the first time it sees your OpenAI key with that `x-mnemom-agent` name. Send the organization key from that first request, so that the new agent starts in your org. A request without a Mnemom key, or with a personal key, can start the agent in the Mnemom Sandbox, which has no funding.
+
+### If you get 402
+
+```text
+This agent isn't linked to a funded Mnemom account.
+```
+
+The error type is `billing_error`, and `details.reason` is `agent_unbilled`. The advice in the message to relaunch `mnemom agent` does not apply to a server pipeline. Take the agent ID from the `x-mnemom-agent` response header and claim it into your org, from a machine where you have run `mnemom login`:
+
+```bash
+mnemom agent claim <agent-id> --org <org> --key "$OPENAI_API_KEY" --name invoice-reader
+```
+
+Or call [`POST /v1/agents/{id}/claim`](/guides/agent-claim-flow) with a `hash_proof`, using a key with `api:write`. Then send the request again. If the agent is already in your org and you still get 402, the org has no funds: top up at [mnemom.ai/settings/billing](https://mnemom.ai/settings/billing).
+
+The agent ID comes from your OpenAI key and the name. After you change either one, check the response header: a new ID may need to be claimed.
+
+### What a direct call does not get
+
+A direct call is not a `mnemom agent` session:
+
+- **Goals.** Nothing seals a goal for you, as `mnemom agent --goal` does. A client has to ask for one with its own headers. See [Implicit goal mode](/agent/implicit-goals).
+- **Compaction.** The gateway can fold long OpenAI conversations where your gateway cell has that turned on. See [Context Fold](/agent/context-fold#openai-and-gemini). Short, one-off requests are not folded.

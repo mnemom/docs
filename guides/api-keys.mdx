@@ -7,6 +7,8 @@ icon: "key"
 
 Mnemom has **two API key surfaces** — personal keys and organization keys — sharing one capability-based scope vocabulary. This guide covers when to use each surface, how scopes work, and how to rotate them safely.
 
+Not sure which key your setup needs? Start with [Which key do I need](/guides/which-key).
+
 If you came here from the [Org Admin guide](/guides/org-admin), this is the deep dive on key management.
 
 ## The two surfaces, side by side
@@ -14,7 +16,7 @@ If you came here from the [Org Admin guide](/guides/org-admin), this is the deep
 | | Personal key | Organization key |
 |---|---|---|
 | **Endpoint** | `POST /v1/api-keys` | `POST /v1/orgs/{org_id}/api-keys` |
-| **Who can create** | Any authenticated user | Owner or admin of the org |
+| **Who can create** | Any authenticated user | Owner or admin of the org. A member can create a key whose only scope is `gateway`. |
 | **Billed to** | The user's billing account | The org's billing account |
 | **Acts as** | The user's identity | The user's identity, scoped to the org |
 | **Visible in** | Settings → Personal → API keys | Settings → Organization → API keys |
@@ -53,7 +55,9 @@ Mnemom keys use a **capability-based** scope vocabulary. Each scope names what t
 
 - **Local development on your laptop:** `gateway`, `api:read`, `api:write` (the default).
 - **Router-only client:** `gateway`. Send it as `X-Mnemom-Api-Key`; keep the provider BYOK credential separate.
-- **CI runner that publishes traces but doesn't mutate state:** `gateway`, `api:read`.
+- **Headless or CI `mnemom agent`:** `api:read`, `api:write` (the default set has both). `gateway` with `api:read` is not enough: a launch mints a session key, which needs `api:write`. See [Which key do I need](/guides/which-key).
+- **Server pipeline that only sends model traffic:** `gateway`.
+- **CI job that only reads from the API:** `api:read`.
 - **Read-only analytics ingest into Snowflake/BQ:** `api:read`.
 - **Service account that manages org members from a script:** `admin:org` (plus `api:read` if it needs to read non-admin endpoints).
 - **Mnemom-internal automation (deploy gates, on-call tooling):** `admin:platform` (plus `api:read`/`api:write` if it touches non-admin endpoints too).
@@ -187,14 +191,13 @@ If you need overlap with an in-flight deploy, **don't rotate**. Instead:
 
 Rotations log a distinct `api_key_rotated` event in your billing event history (and the org audit log for org-level rotations). The event records both the old and new `key_id`s so support can trace a rotation chain.
 
-## Org keys after P4f tightening
+## Org keys and members
 
-Org-key creation requires `owner` or `admin` (not `member`). If you're a member who used to create org keys, the path forward is:
+An `owner` or `admin` can create an org key with any scope their role allows. A `member` can create an org key only when its scopes are exactly `["gateway"]`, so that the member's agents and pipelines can send traffic on the org's account. Any other scope set from a member is refused.
 
-1. Use a [personal key](#creating-a-key) instead. They're billed to you, but Mnemom doesn't double-bill — the personal-key checkmeter is a courtesy view, not a separate ledger.
-2. Or ask an admin to create the org key for you. Once it exists, you can rotate it (you become the creator post-rotation) but only the admin can have created it initially.
+A member who needs `api:read` or `api:write` can use a [personal key](#creating-a-key), or ask an owner or admin to create the org key.
 
-This matches GitHub's PAT-vs-GitHub-App split, Stripe's restricted-keys-are-admin-only convention, and Cloudflare's user-token-vs-service-token model. The reasoning is simple: org-billed keys outlive their creator's tenure and are a real lifecycle hazard if any member can mint them.
+A `gateway`-only key cannot call `api.mnemom.ai`: the API answers `403 insufficient_scope`.
 
 ## Revocation
 
