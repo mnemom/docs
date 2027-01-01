@@ -234,7 +234,7 @@ A job that has started and now waits is called parked. What the `why:` line says
 | `no runner is enrolled for <repo> …` | A [server runner](/agent/contracted#server). None is enrolled that your login can see. | Run the command on the `fix:` line. |
 | `waiting for a server runner to claim it …` | An enrolled server runner to take the job. | Keep `mnemom agent run --watch` running on that machine. |
 | `parked on CI on its PR …` | Something to act on after its last push. The line stays the same once CI passes, because a passing check does not wake the agent. | If CI has passed, review the pull request. A failed check [wakes the agent](#what-wakes-the-agent). |
-| `parked on a review of its PR …` | A person. The agent's last wake needed no new commit. | Review or merge the pull request, or steer the agent with an `@mnemom-record` comment. |
+| `parked on a review of its PR …` | A person. The agent's last wake needed no new commit. | Review or merge the pull request, or have a person steer the agent with an `@mnemom-record` comment. |
 | `parked (blocked): …` | A changed contract. The agent can't do the work as written. | Edit the issue. See [When the agent blocks](#when-the-agent-blocks). |
 | `parked (limit): …` | A higher budget, turn limit or time limit. The line names the one the job reached. | Reseal the contract with a higher limit. See [When a job reaches a sealed limit](#when-a-job-reaches-a-sealed-limit). |
 | `unknown (…)` | Not known. The text in brackets says why. A job on the Mnemom-hosted runner can show this until it starts. | Run the command again in a few minutes. |
@@ -325,9 +325,9 @@ Events that arrive while the agent is working are queued, never dropped. When it
 
 GitHub sends no event when a pull request starts to conflict with its base branch, so Mnemom checks the pull request while the agent waits. When it finds a conflict, it wakes the agent once for that commit. The agent merges the base branch into the job branch, resolves the conflicts, runs the checks and pushes to the same pull request. It never force-pushes. The wake counts as one iteration.
 
-If the agent already tried on the same commit, Mnemom does not wake it again for that conflict. To have it try again, comment with `@mnemom-record`.
+If the agent already tried on the same commit, Mnemom does not wake it again for that conflict. To have it try again, a person with write access comments with `@mnemom-record`. Comments from bots are ignored.
 
-A runner older than CLI `0.18.7` does not resolve conflicts. Mnemom posts one comment on the pull request for each new commit that conflicts, saying so. Anyone with write access can then comment `@mnemom-record merge <base> and resolve the conflicts` to have the agent do it. To move the runner to a newer CLI, update the version pinned in `.github/workflows/mnemom-agent-run.yml`.
+A runner older than CLI `0.18.7` does not resolve conflicts. Mnemom posts one comment on the pull request for each new commit that conflicts, saying so. A person with write access can then comment `@mnemom-record merge <base> and resolve the conflicts` to have the agent do it. A comment from a bot is ignored. To move the runner to a newer CLI, update the version pinned in `.github/workflows/mnemom-agent-run.yml`.
 
 ### The iteration limit
 
@@ -335,14 +335,14 @@ Each wake is one iteration, whatever woke it. The default limit is 10 iterations
 
 When the job reaches the limit, it pauses. It does not end. Mnemom posts one comment on the pull request saying it stopped and how to continue. Reviews, comments and failed checks are still queued while it is paused.
 
-Anyone with write access can let it continue:
+A person with write access has to post the comment to let it continue. Comments from bots are ignored:
 
 | Comment | Effect |
 |---|---|
 | `@mnemom-record continue` | 10 more iterations. |
 | `@mnemom-record continue N` | N more iterations, at most 50 per comment. |
 
-The agent then wakes with everything queued while it was paused. A `continue` on its own never spends an iteration. Comments from bots and from people without write access are ignored. Mnemom keeps a record of who raised the limit, when and by how much.
+The agent then wakes with everything queued while it was paused. A `continue` on its own never spends an iteration. Comments from people without write access are ignored too. Mnemom keeps a record of who raised the limit, when and by how much.
 
 ### When the job ends
 
