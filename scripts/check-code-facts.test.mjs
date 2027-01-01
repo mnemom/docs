@@ -226,3 +226,11 @@ test("pages are found below subdirectories, and pages without annotations are sk
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// The API key dialogs have checkboxes only. A page that names presets sends readers
+// looking for a "Default" option that does not exist.
+test("the authentication guide does not offer API key presets", () => {
+  const page = readFileSync(new URL("../guides/authentication.mdx", import.meta.url), "utf8");
+  assert.doesNotMatch(page, /quick-pick|"Gateway-only"|"Read-only"/i);
+  assert.match(page, /all three start ticked/);
+});
