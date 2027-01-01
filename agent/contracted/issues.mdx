@@ -208,6 +208,60 @@ To resume the job, a person with write access edits the issue's title or body so
 
 You can also close the blocked issue and file a new one with the `mnemom` label. The new issue is sealed as a new contract.
 
+### Find out why a job is blocked
+
+Read the job with `GET /v1/orgs/{org_id}/door2/jobs/{job_id}`. A job that blocked carries a `blocked` object and a `branch`:
+
+```json
+{
+  "job": {
+    "blocked": {
+      "reason": "contract_blocked",
+      "since": "<time the job blocked>",
+      "report_url": "/v1/orgs/<org_id>/durable/hosted/runs/<session_id>/artifacts/result.json"
+    },
+    "branch": "<branch name>"
+  }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `blocked.reason` | A short code for why the agent blocked. `null` when none was recorded. |
+| `blocked.since` | When the job blocked. |
+| `blocked.report_url` | The path of the agent's report, or `null`. See below. |
+| `branch` | The branch of the job's newest checkpoint, or `null` when the job never checkpointed. |
+
+`blocked` stays on the job after it is stopped or has expired. It is `null` for a job that never blocked or that has resumed. A list read never fills it, so read the one job.
+
+`mnemom agent show <job>` prints the report path and the branch on the `parked (blocked)` line while the job is waiting. `mnemom agent sessions` reads the jobs as a list, so it may not show them.
+
+### Open the agent's report
+
+The report is the agent's `result.json`. Where it is depends on how the job ran:
+
+| Job | Where the report is |
+|---|---|
+| A job on the Mnemom-hosted runner | `blocked.report_url`, as an API path. Request it on `https://api.mnemom.ai` with an org owner's or admin's credential. This holds for a job started from a labelled GitHub issue too. |
+| Any other job | None is linked. `report_url` is `null`. |
+
+A job started from a labelled GitHub issue also has the comment Mnemom posted on the issue, which says why it blocked.
+
+```bash
+curl -H "X-Mnemom-Api-Key: <key>" \
+  "https://api.mnemom.ai<report_url>"
+```
+
+`report_url` is `null` for anyone who is not an org owner or admin, so a member who reads the job sees `blocked` without a link. It is also `null` while the report is not stored yet.
+
+A job that blocks before it commits anything has no pull request. The report, or the comment on the issue, is then the record of why it stopped. `branch` names the newest checkpoint when there is one.
+
+### Run artifacts
+
+A hosted job's run artifacts are listed at `GET /v1/orgs/{org_id}/durable/hosted/runs/{session_id}/artifacts`, for an org owner or admin. The job's `artifacts_url` is that path. Each entry has a `url`. Use it with your Mnemom credential to read the file. It does not expire.
+
+`sas_url` and `sas_expires_at` are still in each entry but are always `null`. Do not use them.
+
 ## See why a job is waiting
 
 `mnemom agent sessions` lists the jobs your login can see. Under each waiting job, a `why:` line says what it waits for. `mnemom agent show <job>` prints the same line for one job.
@@ -382,7 +436,17 @@ Send the `reason` to `POST /v1/orgs/{org_id}/door2/jobs/{job_id}/stop`.
 | `403 not_job_owner` | You can see the job but you are not its sealer or an org owner or admin. |
 | `400 invalid_body` | `reason` is missing, longer than 200 characters, or more than one line. |
 
-The reason is kept in Mnemom's log only.
+The reason is saved with the job, and a later read of the job returns it as `stop`:
+
+```json
+{ "stop": { "reason": "Superseded by a manual fix.", "at": "<time it was saved>" } }
+```
+
+- The reason is saved only when your stop ends the job. A second stop keeps the first reason.
+- Control characters such as tabs are replaced by spaces, and repeated spaces become one, so the saved text can differ a little from what you sent.
+- Who stopped the job is not shown.
+- `stop` is `null` for a job stopped without a saved reason, and on every job in a list. Read the one job to see it.
+- The reason is customer content. It is kept until the job's content reaches its retention limit. Write no secrets in it.
 
 ## Repo settings
 
